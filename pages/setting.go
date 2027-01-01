@@ -112,7 +112,7 @@ func newSettingPage() settingPage {
 		case 1:
 			t.Placeholder = "例如 programmer,qna,go（也可在下方按空格勾选）"
 		case 2:
-			t.Placeholder = "可选，例 http://127.0.0.1:7890 或 socks5://127.0.0.1:1080"
+			t.Placeholder = "例 127.0.0.1:7890 / socks5://...（填 direct 强制直连）"
 		}
 
 		m.inputs[i] = t
@@ -474,7 +474,7 @@ func (m settingPage) View() tea.View {
 	nodesGrid := m.renderQuickNodeGrid(innerWidth, h)
 
 	// 3. Proxy field
-	proxyRight := styles.Meta.Render("可选 · http / socks5")
+	proxyRight := styles.Meta.Render("留空读环境变量 · 填 direct 直连")
 	if compact {
 		proxyRight = ""
 	}

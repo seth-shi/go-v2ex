@@ -132,6 +132,9 @@ func mergeTopicMetadata(topics, metadata []response.TopicResult) []response.Topi
 		}
 		topic.Member = rich.Member
 		topic.Visits = rich.Visits
+		if topic.Content == "" && rich.Content != "" {
+			topic.Content = rich.Content
+		}
 		if rich.Node.Title != "" {
 			topic.Node = rich.Node
 		}

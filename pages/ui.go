@@ -123,11 +123,13 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			if msg.String() == "esc" {
 				return m, tea.Quit
 			}
-			if key.Matches(msg, consts.AppKeyMap.SettingPage) {
-				return m, nav.Push(newSettingPage())
-			}
-			if key.Matches(msg, consts.AppKeyMap.HelpPage) {
-				return m, nav.Push(newHelpPage())
+			if curr.showWelcome {
+				if key.Matches(msg, consts.AppKeyMap.SettingPage) {
+					return m, nav.Push(newSettingPage())
+				}
+				if key.Matches(msg, consts.AppKeyMap.HelpPage) {
+					return m, nav.Push(newHelpPage())
+				}
 			}
 		default:
 			// Regular browse pages: topicPage, detailPage, historyPage.

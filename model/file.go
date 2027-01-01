@@ -115,14 +115,22 @@ func (c *FileConfig) IsMockEnv() bool {
 	return strings.Contains(c.Env, "mock")
 }
 
+func (c *FileConfig) normalizedShowMode() int {
+	if c == nil || c.ShowMode < consts.ShowModeAll || c.ShowMode > consts.ShowModeHideAll {
+		return consts.ShowModeAll
+	}
+	return c.ShowMode
+}
+
 func (c *FileConfig) SwitchShowMode() int {
-	c.ShowMode++
+	c.ShowMode = c.normalizedShowMode() + 1
 	if c.ShowMode > consts.ShowModeHideAll {
 		c.ShowMode = consts.ShowModeAll
 	}
 
 	return c.ShowMode
 }
+
 func (c *FileConfig) GetShowModeText() string {
 	var (
 		m = map[int]string{
@@ -132,20 +140,21 @@ func (c *FileConfig) GetShowModeText() string {
 		}
 	)
 
-	return m[c.ShowMode]
+	return m[c.normalizedShowMode()]
 }
 
 func (c *FileConfig) ShowFooter() bool {
-	return c.ShowMode != consts.ShowModeHideAll
+	return c.normalizedShowMode() != consts.ShowModeHideAll
 }
 
 func (c *FileConfig) ShowHelp() bool {
-	return c.ShowMode == consts.ShowModeAll
+	return c.normalizedShowMode() == consts.ShowModeAll
 }
 
 func (c *FileConfig) ShowLimit() bool {
-	return c.ShowMode != consts.ShowModeHideAll &&
-		c.ShowMode != consts.ShowModeHideLimit
+	mode := c.normalizedShowMode()
+	return mode != consts.ShowModeHideAll &&
+		mode != consts.ShowModeHideLimit
 }
 
 func SaveToFile(conf *FileConfig) error {

@@ -44,6 +44,8 @@ type topicPage struct {
 	fresh                              bool
 	refreshedAt                        time.Time
 	firstText                          string
+	lastProxy                          string
+	lastHasToken                       bool
 
 	filtering   bool
 	filterInput textinput.Model
@@ -64,17 +66,20 @@ func newFilterTextInput(placeholder string) textinput.Model {
 }
 
 func newTopicPage() topicPage {
-	tab := g.Config.Get().ActiveTab
+	conf := g.Config.Get()
+	tab := conf.ActiveTab
 	return topicPage{
-		page:        1,
-		pendingPage: 1,
-		totalPages:  1,
-		activeTab:   tab,
-		pickerIndex: tab,
-		node:        g.GetGroupNode(tab),
-		loading:     true,
-		requestID:   nextRequestID(),
-		filterInput: newFilterTextInput("输入关键词过滤当前页…"),
+		page:         1,
+		pendingPage:  1,
+		totalPages:   1,
+		activeTab:    tab,
+		pickerIndex:  tab,
+		node:         g.GetGroupNode(tab),
+		loading:      true,
+		requestID:    nextRequestID(),
+		lastProxy:    strings.TrimSpace(conf.Proxy),
+		lastHasToken: strings.TrimSpace(conf.Token) != "",
+		filterInput:  newFilterTextInput("输入关键词过滤当前页…"),
 	}
 }
 
@@ -93,12 +98,24 @@ func (m topicPage) InterceptEscape() bool {
 func (m topicPage) Init() tea.Cmd { return tea.Batch(m.getTopics(1, false), loadHistory()) }
 
 func (m topicPage) OnEntering() (tea.Model, tea.Cmd) {
+	conf := g.Config.Get()
 	latest := g.GetGroupNode(m.activeTab)
-	if !slices.Equal(m.node.Nodes, latest.Nodes) {
+	curProxy := strings.TrimSpace(conf.Proxy)
+	curHasToken := strings.TrimSpace(conf.Token) != ""
+	nodesChanged := !slices.Equal(m.node.Nodes, latest.Nodes)
+	netOrAuthChanged := curProxy != m.lastProxy || curHasToken != m.lastHasToken
+
+	m.lastProxy = curProxy
+	m.lastHasToken = curHasToken
+	if nodesChanged || netOrAuthChanged {
 		m.node = latest
+		targetPage := 1
+		if !nodesChanged && m.loadErr != nil && m.pendingPage > 0 {
+			targetPage = m.pendingPage
+		}
 		m.topics, m.index, m.page, m.totalPages = nil, 0, 1, 1
 		m.refreshedAt = time.Time{}
-		return m.request(1, true)
+		return m.request(targetPage, true)
 	}
 	return m, commands.Post(messages.ShowStatusBarTextRequest{Page: "topicPage", FirstText: m.firstText})
 }
