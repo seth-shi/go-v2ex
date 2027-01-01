@@ -101,10 +101,15 @@ func TestEndToEndProgramInteractiveFlow(t *testing.T) {
 	waitForScreen("42 回复", 6*time.Second)
 	waitForScreen("1/3 • 42条", 6*time.Second)
 
-	// 5. Press Enter inside detail page to load page 2 of replies, then scroll viewport down to replies
+	// 4b. Press 'r' to decode images in topic 560297 and verify ANSImage pixel block renders visibly on screen!
+	emu.SendText("r")
+	waitForScreen("图片解码 #EJV1sO.png", 5*time.Second)
+	waitForScreen("▄", 5*time.Second)
+
+	// 5. Press Enter inside detail page to load page 2 of replies, then press 'c' to jump straight past decoded images to comments!
 	emu.SendText("\r")
 	waitForScreen("2/3 • 42条", 6*time.Second)
-	emu.SendText(strings.Repeat("j", 35))
+	emu.SendText("c")
 	waitForScreen("42 条回复", 4*time.Second)
 	waitForScreen("已加载 40", 4*time.Second)
 

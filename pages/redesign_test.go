@@ -269,3 +269,21 @@ func TestBossPageRendersSinglePercentageAndSwitchesScene(t *testing.T) {
 	boss = updated.(bossPage)
 	require.Contains(t, ansi.Strip(boss.View().Content), "CI Runner")
 }
+
+func TestImageAndBase64DecodingSurvivesGlamourV2OSC8(t *testing.T) {
+	useTemporaryHistory(t)
+	g.Window.SetSize(tea.WindowSizeMsg{Width: 100, Height: 30})
+
+	raw := "看看截图 ![screenshot](https://s2.ax1x.com/2019/05/01/EJV1sO.png) 以及微信 aHR0cHM6Ly93d3cudjJleC5jb20="
+	decodeMap := map[string]string{
+		"https://s2.ax1x.com/2019/05/01/EJV1sO.png": "\n│ 图片解码 #EJV1sO.png ↗\n│ ▄▄▄▄▄▄\n",
+		"aHR0cHM6Ly93d3cudjJleC5jb20=":              "aHR0cHM6Ly93d3cudjJleC5jb20= [Base64#1: https://www.v2ex.com]",
+	}
+	rendered := renderMarkdownWithDecoded(raw, 80, decodeMap)
+	// Ensure no decoded block was injected inside an OSC 8 escape header (\x1b]8;...\a)
+	require.NotContains(t, rendered, "V2EXDECODEBLOCK")
+	stripped := ansi.Strip(rendered)
+	require.Contains(t, stripped, "图片解码 #EJV1sO.png")
+	require.Contains(t, stripped, "▄▄▄▄▄▄")
+	require.Contains(t, stripped, "[Base64#1: https://www.v2ex.com]")
+}

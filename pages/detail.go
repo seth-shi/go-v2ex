@@ -512,24 +512,88 @@ func (m detailPage) buildContent() string {
 	return text
 }
 
+func (m detailPage) rawSources() []string {
+	sources := make([]string, 0, 1+len(m.contentDetail.Supplements)+len(m.contentReply))
+	if m.contentDetail.Content != "" {
+		sources = append(sources, m.contentDetail.Content)
+	}
+	for _, s := range m.contentDetail.Supplements {
+		if s.Content != "" {
+			sources = append(sources, s.Content)
+		}
+	}
+	for _, r := range m.contentReply {
+		if r.Content != "" {
+			sources = append(sources, r.Content)
+		}
+	}
+	return sources
+}
+
+func renderMarkdownWithDecoded(raw string, width int, decodeMap map[string]string) string {
+	if len(decodeMap) == 0 {
+		return pkg.SafeRenderHtml(dedupeRepeatedImgURLs(raw), width)
+	}
+
+	prepared := dedupeRepeatedImgURLs(raw)
+	type tokenEntry struct {
+		token       string
+		replacement string
+	}
+	// Deterministic key order so longer keys (e.g. URL with query) replace before shorter prefixes.
+	keys := lo.Keys(decodeMap)
+	for i := 0; i < len(keys); i++ {
+		for j := i + 1; j < len(keys); j++ {
+			if len(keys[j]) > len(keys[i]) {
+				keys[i], keys[j] = keys[j], keys[i]
+			}
+		}
+	}
+
+	var entries []tokenEntry
+	idx := 0
+	for _, k := range keys {
+		if !strings.Contains(prepared, k) {
+			continue
+		}
+		tok := fmt.Sprintf("V2EXDECODEBLOCK%04dEND", idx)
+		idx++
+		// Also collapse Markdown image syntax ![alt](url) around decoded image URLs so Glamour
+		// doesn't emit a broken "Image: alt →" wrapper around the placeholder token.
+		mdImgRe := regexp.MustCompile(`!\[[^\]]*\]\(\s*` + regexp.QuoteMeta(k) + `\s*\)`)
+		if strings.HasPrefix(k, "http://") || strings.HasPrefix(k, "https://") {
+			prepared = mdImgRe.ReplaceAllString(prepared, "\n\n"+tok+"\n\n")
+			prepared = strings.ReplaceAll(prepared, k, "\n\n"+tok+"\n\n")
+		} else {
+			prepared = strings.ReplaceAll(prepared, k, tok)
+		}
+		entries = append(entries, tokenEntry{token: tok, replacement: decodeMap[k]})
+	}
+
+	rendered := pkg.SafeRenderHtml(prepared, width)
+	for _, e := range entries {
+		rendered = strings.ReplaceAll(rendered, e.token, e.replacement)
+	}
+	return rendered
+}
+
+func dedupeRepeatedImgURLs(content string) string {
+	list := pkg.ExtractImgURLsNoUnique(content)
+	for k, v := range lo.CountValues(list) {
+		if v > 1 {
+			content = strings.Replace(content, k, "", v-1)
+		}
+	}
+	return content
+}
+
 func (m detailPage) buildContentWithMetrics() (string, int) {
 	var (
 		terminalWidth, _ = g.Window.GetSize()
 		w                = readingWidth(terminalWidth)
 		content          strings.Builder
 		me               = g.Me.Get()
-		decodeItems      []string
 	)
-	for k, v := range m.decodeMap {
-		decodeItems = append(decodeItems, k, v)
-	}
-
-	decodeFn := func(t string) string {
-		if len(decodeItems) == 0 {
-			return t
-		}
-		return strings.NewReplacer(decodeItems...).Replace(t)
-	}
 
 	nodeTitle := g.NodeDisplayName(firstNonEmpty(m.contentDetail.Node.Title, m.contentDetail.Node.Name))
 	content.WriteString(styles.PillActive.Render(nodeTitle))
@@ -542,7 +606,7 @@ func (m detailPage) buildContentWithMetrics() (string, int) {
 	content.WriteString("\n\n")
 	content.WriteString(styles.Divider.Render(strings.Repeat("─", w)))
 	content.WriteString("\n\n")
-	bodyText := strings.TrimSpace(decodeFn(m.contentDetail.GetContent(w)))
+	bodyText := strings.TrimSpace(renderMarkdownWithDecoded(m.contentDetail.Content, w, m.decodeMap))
 	if bodyText == "" {
 		bodyText = styles.Meta.Render("（本主题无正文内容）")
 	}
@@ -552,7 +616,7 @@ func (m detailPage) buildContentWithMetrics() (string, int) {
 	// Supplements are visually separated from the original post.
 	for i, c := range m.contentDetail.Supplements {
 		heading := styles.Active.Bold(true).Render(fmt.Sprintf("附言 #%d", i+1)) + styles.Meta.Render("  ·  "+relativeTime(c.Created))
-		body := heading + "\n" + strings.TrimSpace(decodeFn(c.GetContent(max(w-3, 12))))
+		body := heading + "\n" + strings.TrimSpace(renderMarkdownWithDecoded(c.Content, max(w-3, 12), m.decodeMap))
 		box := lipgloss.NewStyle().
 			Border(lipgloss.Border{Left: "┃"}, false, false, false, true).
 			BorderForeground(styles.Theme.Accent).
@@ -614,7 +678,7 @@ func (m detailPage) buildContentWithMetrics() (string, int) {
 		gap := max(w-lipgloss.Width(left)-lipgloss.Width(timeText), 1)
 		replyContent.WriteString(left + strings.Repeat(" ", gap) + styles.Meta.Render(timeText))
 		replyContent.WriteString("\n")
-		renderedReply := strings.TrimSpace(decodeFn(r.GetContent(w)))
+		renderedReply := strings.TrimSpace(renderMarkdownWithDecoded(r.Content, w, m.decodeMap))
 		renderedReply = highlightReplyReferences(renderedReply)
 		replyContent.WriteString(renderedReply)
 		if idx < len(visibleReplies)-1 {
@@ -685,10 +749,10 @@ func (m detailPage) decodeContent() (tea.Model, tea.Cmd) {
 			func() tea.Msg {
 
 				var (
-					content    = m.buildContent()
+					rawJoined  = strings.Join(m.rawSources(), "\n")
 					w, _       = g.Window.GetSize()
 					keys       = lo.Keys(m.decodeMap)
-					urls       = pkg.ExtractImgURLs(content)
+					urls       = pkg.ExtractImgURLs(rawJoined)
 					diffUrl    = lo.Without(urls, keys...)
 					width      = readingWidth(w)
 					replaceMap = make(map[string]string)
@@ -702,19 +766,24 @@ func (m detailPage) decodeContent() (tea.Model, tea.Cmd) {
 					tagStyle = styles.Active.Bold(true).Underline(true)
 				)
 
-				for k, v := range pkg.DownloadImageURL(diffUrl, width) {
-					index := path.Base(k)
+				for k, v := range pkg.DownloadImageURL(diffUrl, max(width-4, 20)) {
+					index := path.Base(strings.Split(k, "?")[0])
 					var imageData strings.Builder
-					imageData.WriteString(tagStyle.Render(fmt.Sprintf("图片解码 #%s", index)))
+					imageData.WriteString(tagStyle.Hyperlink(k).Render(fmt.Sprintf("图片解码 #%s ↗", index)))
 					imageData.WriteString("\n")
-					imageData.WriteString(v)
-					replaceMap[k] = fmt.Sprintf("\n%s", imageStyle.Render(imageData.String()))
+					imageData.WriteString(strings.TrimRight(v, "\n"))
+					replaceMap[k] = fmt.Sprintf("\n%s\n", imageStyle.Render(imageData.String()))
 				}
 
+				// Strip URLs before scanning for Base64 so URL path segments aren't misdetected as Base64.
+				textWithoutURLs := regexp.MustCompile(`https?://\S+`).ReplaceAllString(rawJoined, " ")
 				index := 0
-				for k, v := range pkg.DetectBase64(content) {
+				for k, v := range pkg.DetectBase64(textWithoutURLs) {
+					if _, exists := m.decodeMap[k]; exists {
+						continue
+					}
 					index++
-					replaceMap[k] = tagStyle.Render(fmt.Sprintf("base64解码#%d %s", index, v))
+					replaceMap[k] = k + " " + tagStyle.Render(fmt.Sprintf("[Base64#%d: %s]", index, cleanLine(v)))
 				}
 
 				if len(replaceMap) == 0 {
