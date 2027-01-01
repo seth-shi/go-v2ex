@@ -8,10 +8,10 @@ import (
 	"strings"
 	"testing"
 
-	tea "github.com/charmbracelet/bubbletea"
-	"github.com/charmbracelet/lipgloss"
+	tea "charm.land/bubbletea/v2"
+	"charm.land/lipgloss/v2"
+	"charm.land/lipgloss/v2/compat"
 	"github.com/charmbracelet/x/ansi"
-	"github.com/muesli/termenv"
 	"github.com/seth-shi/go-v2ex/v2/g"
 	"github.com/seth-shi/go-v2ex/v2/model"
 	"github.com/seth-shi/go-v2ex/v2/response"
@@ -70,7 +70,7 @@ func TestCompactTopicsUseOneTableRowAtDesktopWidths(t *testing.T) {
 		t.Run(strconv.Itoa(width), func(t *testing.T) {
 			g.Window.SetSize(tea.WindowSizeMsg{Width: width, Height: 24})
 			page := compactTopicFixture(30)
-			view := ansi.Strip(page.View())
+			view := ansi.Strip(page.View().Content)
 			assertViewFits(t, view, width, 23)
 			for _, column := range []string{"节点", "标题", "作者", "回复", "活跃"} {
 				require.Contains(t, view, column)
@@ -133,15 +133,15 @@ func TestCompactTopicFirstAndLastSelectionRemainVisible(t *testing.T) {
 		t.Run(strconv.Itoa(width), func(t *testing.T) {
 			g.Window.SetSize(tea.WindowSizeMsg{Width: width, Height: 24})
 			page := compactTopicFixture(30)
-			view := ansi.Strip(page.View())
+			view := ansi.Strip(page.View().Content)
 			assertViewFits(t, view, width, 23)
 			require.Contains(t, view, "topic001")
 			require.Contains(t, view, "u001")
-			updated, command := page.Update(tea.KeyMsg{Type: tea.KeyUp})
+			updated, command := page.Update(tea.KeyPressMsg{Code: tea.KeyUp})
 			require.Nil(t, command)
 			page = updated.(topicPage)
 			require.Equal(t, 29, page.index)
-			view = ansi.Strip(page.View())
+			view = ansi.Strip(page.View().Content)
 			assertViewFits(t, view, width, 23)
 			require.Contains(t, view, "topic030")
 			require.Contains(t, view, "u030", "the last selected item's metadata must remain visible")
@@ -156,7 +156,7 @@ func TestCompactHistoryUsesTableAndDenseNarrowRows(t *testing.T) {
 		t.Run(strconv.Itoa(width), func(t *testing.T) {
 			g.Window.SetSize(tea.WindowSizeMsg{Width: width, Height: 24})
 			page := compactHistoryFixture(30)
-			view := ansi.Strip(page.View())
+			view := ansi.Strip(page.View().Content)
 			assertViewFits(t, view, width, 23)
 			if width < 80 {
 				assertDenseTwoLineRows(t, view, compactHistoryTitle)
@@ -174,9 +174,9 @@ func TestCompactHistoryUsesTableAndDenseNarrowRows(t *testing.T) {
 					require.Contains(t, row, fmt.Sprintf("u%03d", index))
 				}
 			}
-			updated, _ := page.Update(tea.KeyMsg{Type: tea.KeyUp})
+			updated, _ := page.Update(tea.KeyPressMsg{Code: tea.KeyUp})
 			page = updated.(historyPage)
-			view = ansi.Strip(page.View())
+			view = ansi.Strip(page.View().Content)
 			assertViewFits(t, view, width, 23)
 			require.Contains(t, view, "history030")
 			require.Contains(t, view, "u030")
@@ -186,18 +186,16 @@ func TestCompactHistoryUsesTableAndDenseNarrowRows(t *testing.T) {
 
 func TestCompactSelectedRowsUseFullHighlightIncludingReadTopics(t *testing.T) {
 	useTemporaryHistory(t)
-	originalProfile, originalDark := lipgloss.ColorProfile(), lipgloss.HasDarkBackground()
-	lipgloss.SetColorProfile(termenv.TrueColor)
+	originalDark := compat.HasDarkBackground
 	t.Cleanup(func() {
-		lipgloss.SetColorProfile(originalProfile)
-		lipgloss.SetHasDarkBackground(originalDark)
+		compat.HasDarkBackground = originalDark
 	})
 	for _, dark := range []bool{false, true} {
 		for _, width := range []int{40, 80} {
 			for _, read := range []bool{false, true} {
 				name := fmt.Sprintf("dark=%t/width=%d/read=%t", dark, width, read)
 				t.Run(name, func(t *testing.T) {
-					lipgloss.SetHasDarkBackground(dark)
+					compat.HasDarkBackground = dark
 					g.Window.SetSize(tea.WindowSizeMsg{Width: width, Height: 24})
 					g.History = model.NewHistoryStore(filepath.Join(t.TempDir(), "history.json"))
 					if read {
@@ -205,11 +203,11 @@ func TestCompactSelectedRowsUseFullHighlightIncludingReadTopics(t *testing.T) {
 					}
 					page := compactTopicFixture(3)
 					page.index = 1
-					assertSelectedHighlightRows(t, page.View(), "topic002", width, width < 80, dark)
+					assertSelectedHighlightRows(t, page.View().Content, "topic002", width, width < 80, dark)
 					if !read {
 						history := compactHistoryFixture(3)
 						history.index = 1
-						assertSelectedHighlightRows(t, history.View(), "history002", width, width < 80, dark)
+						assertSelectedHighlightRows(t, history.View().Content, "history002", width, width < 80, dark)
 					}
 				})
 			}
@@ -219,13 +217,12 @@ func TestCompactSelectedRowsUseFullHighlightIncludingReadTopics(t *testing.T) {
 
 func assertSelectedHighlightRows(t *testing.T, view, title string, width int, twoLines, dark bool) {
 	t.Helper()
-	color := styles.Theme.Selected.Light
+	selectedColor := styles.Theme.Selected.Light
 	if dark {
-		color = styles.Theme.Selected.Dark
+		selectedColor = styles.Theme.Selected.Dark
 	}
-	rgb, err := strconv.ParseUint(strings.TrimPrefix(color, "#"), 16, 24)
-	require.NoError(t, err)
-	expected := fmt.Sprintf("rgb:%d:%d:%d", rgb>>16, (rgb>>8)&255, rgb&255)
+	r, gCol, b, _ := selectedColor.RGBA()
+	expected := fmt.Sprintf("rgb:%d:%d:%d", r>>8, gCol>>8, b>>8)
 	lines := strings.Split(view, "\n")
 	selected := -1
 	for i, line := range lines {

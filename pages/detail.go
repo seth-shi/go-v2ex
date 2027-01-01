@@ -8,7 +8,7 @@ import (
 	"path"
 	"strings"
 
-	"github.com/charmbracelet/bubbles/key"
+	"charm.land/bubbles/v2/key"
 	"github.com/charmbracelet/x/ansi"
 	"github.com/pkg/browser"
 	"github.com/samber/lo"
@@ -21,9 +21,9 @@ import (
 	"github.com/seth-shi/go-v2ex/v2/response"
 	"github.com/seth-shi/go-v2ex/v2/styles"
 
-	"github.com/charmbracelet/bubbles/viewport"
-	tea "github.com/charmbracelet/bubbletea"
-	"github.com/charmbracelet/lipgloss"
+	"charm.land/bubbles/v2/viewport"
+	tea "charm.land/bubbletea/v2"
+	"charm.land/lipgloss/v2"
 	"github.com/seth-shi/go-v2ex/v2/messages"
 	"github.com/seth-shi/go-v2ex/v2/model"
 )
@@ -55,8 +55,8 @@ func (m detailPage) OnEntering() (tea.Model, tea.Cmd) {
 	var (
 		w, h = pageSize()
 	)
-	m.viewport.Width = w
-	m.viewport.Height = max(h-lipgloss.Height(m.headerView())-1, 1)
+	m.viewport.SetWidth(w)
+	m.viewport.SetHeight(max(h-lipgloss.Height(m.headerView())-1, 1))
 	// 重新修改键盘映射
 	m.viewport.KeyMap.Up = consts.AppKeyMap.Up
 	m.viewport.KeyMap.Down = consts.AppKeyMap.Down
@@ -90,7 +90,7 @@ func newDetailPage(id int64) detailPage {
 	return detailPage{
 		id:        id,
 		decodeMap: make(map[string]string),
-		viewport:  viewport.New(40, 40),
+		viewport:  viewport.New(viewport.WithWidth(40), viewport.WithHeight(40)),
 		requestID: nextRequestID(),
 		loading:   true,
 	}
@@ -108,9 +108,9 @@ func (m detailPage) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 
 	switch msg := msg.(type) {
 	case tea.WindowSizeMsg:
-		m.viewport.Width = max(msg.Width, 1)
+		m.viewport.SetWidth(max(msg.Width, 1))
 		_, height := pageSize()
-		m.viewport.Height = max(height-lipgloss.Height(m.headerView())-1, 1)
+		m.viewport.SetHeight(max(height-lipgloss.Height(m.headerView())-1, 1))
 		if m.contentDetail.Id > 0 {
 			m.refreshContent()
 		}
@@ -175,7 +175,7 @@ func (m detailPage) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		m.decodeMap = lo.Assign(m.decodeMap, msg.Result)
 		m.refreshContent()
-	case tea.KeyMsg:
+	case tea.KeyPressMsg:
 		switch {
 		case key.Matches(msg, consts.AppKeyMap.Refresh):
 			if m.loading {
@@ -229,19 +229,19 @@ func (m detailPage) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	return m, tea.Batch(cmds...)
 }
 
-func (m detailPage) View() string {
+func (m detailPage) View() tea.View {
 	w, h := pageSize()
 	if m.contentDetail.Id == 0 {
 		if m.loadErr != nil {
-			return requestErrorView("主题加载失败", m.loadErr, w, h)
+			return tea.NewView(requestErrorView("主题加载失败", m.loadErr, w, h))
 		}
-		return loadingViewWithin(fmt.Sprintf("正在加载主题 #%d", m.id), w, h)
+		return tea.NewView(loadingViewWithin(fmt.Sprintf("正在加载主题 #%d", m.id), w, h))
 	}
-	return fitPage(fmt.Sprintf("%s\n%s", m.headerView(), m.viewport.View()), w, h)
+	return tea.NewView(fitPage(fmt.Sprintf("%s\n%s", m.headerView(), m.viewport.View()), w, h))
 }
 
 func (m detailPage) headerView() string {
-	terminalWidth := max(m.viewport.Width, 1)
+	terminalWidth := max(m.viewport.Width(), 1)
 	w := readingWidth(terminalWidth)
 	var p float64
 	if m.contentDetail.Id > 0 {
@@ -274,7 +274,7 @@ func (m *detailPage) startReply(page int) tea.Cmd {
 	return api.V2ex.GetReply(context.Background(), m.id, m.pendingReplyPage, m.replyRequestID)
 }
 func (m *detailPage) refreshContent() {
-	offset := m.viewport.YOffset
+	offset := m.viewport.YOffset()
 	m.viewport.SetContent(m.buildContent())
 	m.viewport.SetYOffset(offset)
 }

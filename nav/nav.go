@@ -1,7 +1,7 @@
 package nav
 
 import (
-	tea "github.com/charmbracelet/bubbletea"
+	tea "charm.land/bubbletea/v2"
 	"github.com/seth-shi/go-v2ex/v2/messages"
 )
 
@@ -27,7 +27,7 @@ func View() string {
 		return ""
 	}
 
-	return nav.curr.View()
+	return nav.curr.View().Content
 }
 
 func Update(msg tea.Msg) tea.Cmd {

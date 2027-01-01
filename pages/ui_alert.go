@@ -1,7 +1,7 @@
 package pages
 
 import (
-	"go.dalton.dog/bubbleup"
+	"go.dalton.dog/bubbleup/v2"
 )
 
 const (

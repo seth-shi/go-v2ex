@@ -4,10 +4,10 @@ import (
 	"os"
 	"sync"
 
-	"github.com/charmbracelet/glamour"
-	"github.com/charmbracelet/glamour/ansi"
-	"github.com/charmbracelet/glamour/styles"
-	"github.com/charmbracelet/lipgloss"
+	"charm.land/glamour/v2"
+	"charm.land/glamour/v2/ansi"
+	"charm.land/glamour/v2/styles"
+	"charm.land/lipgloss/v2/compat"
 	"golang.org/x/term"
 )
 
@@ -38,7 +38,7 @@ func getDefaultStyle() ansi.StyleConfig {
 	if !term.IsTerminal(int(os.Stdout.Fd())) {
 		conf = styles.NoTTYStyleConfig
 	} else {
-		if lipgloss.HasDarkBackground() {
+		if compat.HasDarkBackground {
 			conf = styles.DarkStyleConfig
 		} else {
 			conf = styles.LightStyleConfig

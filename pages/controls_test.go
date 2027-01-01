@@ -4,23 +4,25 @@ import (
 	"strconv"
 	"testing"
 
-	"github.com/charmbracelet/bubbles/key"
-	tea "github.com/charmbracelet/bubbletea"
-	"github.com/charmbracelet/lipgloss"
+	"charm.land/bubbles/v2/key"
+	tea "charm.land/bubbletea/v2"
+	"charm.land/lipgloss/v2"
 	"github.com/seth-shi/go-v2ex/v2/consts"
 	"github.com/seth-shi/go-v2ex/v2/g"
 	"github.com/stretchr/testify/require"
 )
 
 func TestBrowseShortcutsKeepRefreshSeparateFromImageDecode(t *testing.T) {
-	refresh := tea.KeyMsg{Type: tea.KeyCtrlR}
-	decode := tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'r'}}
-	history := tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'v'}}
+	refresh := tea.KeyPressMsg{Code: 'r', Mod: tea.ModCtrl}
+	decode := tea.KeyPressMsg{Code: 'r', Text: "r"}
+	history := tea.KeyPressMsg{Code: 'v', Text: "v"}
+	space := tea.KeyPressMsg{Code: ' ', Text: " "}
 
 	require.True(t, key.Matches(refresh, consts.AppKeyMap.Refresh))
 	require.False(t, key.Matches(decode, consts.AppKeyMap.Refresh))
 	require.True(t, key.Matches(decode, consts.AppKeyMap.KeyR))
 	require.True(t, key.Matches(history, consts.AppKeyMap.History))
+	require.True(t, key.Matches(space, consts.AppKeyMap.Space))
 }
 
 func TestFooterHintsFitAvailableSpaceOnEveryBrowsePage(t *testing.T) {
@@ -52,7 +54,7 @@ func TestHelpFitsWithRefreshAndLocalHistory(t *testing.T) {
 	for _, size := range []tea.WindowSizeMsg{{Width: 40, Height: 24}, {Width: 60, Height: 28}, {Width: 100, Height: 32}} {
 		t.Run(strconv.Itoa(size.Width), func(t *testing.T) {
 			g.Window.SetSize(size)
-			view := newHelpPage().View()
+			view := newHelpPage().View().Content
 			assertViewFits(t, view, size.Width, size.Height)
 			require.Contains(t, view, "Ctrl+R")
 			require.Contains(t, view, "历史")

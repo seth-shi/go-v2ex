@@ -7,9 +7,9 @@ import (
 	"strings"
 	"time"
 
-	"github.com/charmbracelet/bubbles/key"
-	tea "github.com/charmbracelet/bubbletea"
-	"github.com/charmbracelet/lipgloss"
+	"charm.land/bubbles/v2/key"
+	tea "charm.land/bubbletea/v2"
+	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
 	"github.com/seth-shi/go-v2ex/v2/api"
 	"github.com/seth-shi/go-v2ex/v2/commands"
@@ -83,7 +83,7 @@ func (m topicPage) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return m, nil
 		}
 		m.loading, m.loadErr = false, msg.Err
-	case tea.KeyMsg:
+	case tea.KeyPressMsg:
 		switch {
 		case key.Matches(msg, consts.AppKeyMap.Refresh):
 			if m.loading {
@@ -165,7 +165,7 @@ func (m topicPage) onTopicResult(msg messages.GetTopicResponse) (tea.Model, tea.
 	}
 	return m, commands.Post(messages.ShowStatusBarTextRequest{Page: "topicPage", FirstText: m.firstText})
 }
-func (m topicPage) View() string {
+func (m topicPage) View() tea.View {
 	w, h := pageSize()
 	header := m.renderTabs()
 	available := max(h-lipgloss.Height(header)-1, 1)
@@ -178,7 +178,7 @@ func (m topicPage) View() string {
 	default:
 		body = m.renderTopics(available)
 	}
-	return fitPage(header+"\n"+body, w, h)
+	return tea.NewView(fitPage(header+"\n"+body, w, h))
 }
 func (m topicPage) renderTabs() string {
 	w, _ := pageSize()

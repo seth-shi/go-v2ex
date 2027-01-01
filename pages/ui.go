@@ -1,15 +1,18 @@
 package pages
 
 import (
-	"github.com/charmbracelet/bubbles/key"
-	tea "github.com/charmbracelet/bubbletea"
-	"github.com/charmbracelet/lipgloss"
+	"time"
+
+	"charm.land/bubbles/v2/key"
+	tea "charm.land/bubbletea/v2"
+	"charm.land/lipgloss/v2"
+	"charm.land/lipgloss/v2/compat"
 	"github.com/seth-shi/go-v2ex/v2/commands"
 	"github.com/seth-shi/go-v2ex/v2/consts"
 	"github.com/seth-shi/go-v2ex/v2/g"
 	"github.com/seth-shi/go-v2ex/v2/messages"
 	"github.com/seth-shi/go-v2ex/v2/nav"
-	"go.dalton.dog/bubbleup"
+	"go.dalton.dog/bubbleup/v2"
 )
 
 type Model struct {
@@ -25,19 +28,22 @@ func NewUI(appVersion string) Model {
 }
 
 func newAlertModel(width int) bubbleup.AlertModel {
-	alert := bubbleup.NewAlertModel(max(width, 20), false)
+	alert := bubbleup.NewAlertModel(max(width, 20), false, 5*time.Second)
 	registerDefaultAlertTypes(alert)
 	return *alert
 }
 
 func (m Model) Init() tea.Cmd {
 
-	return tea.Sequence(
-		// 跳转到开平页面
-		m.footer.Init(),
-		m.alert.Init(),
-		// 跳转去开屏页面
-		nav.Push(newSplashPage()),
+	return tea.Batch(
+		tea.RequestBackgroundColor,
+		tea.Sequence(
+			// 跳转到开平页面
+			m.footer.Init(),
+			m.alert.Init(),
+			// 跳转去开屏页面
+			nav.Push(newSplashPage()),
+		),
 	)
 }
 
@@ -50,6 +56,8 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	)
 
 	switch msg := msg.(type) {
+	case tea.BackgroundColorMsg:
+		compat.HasDarkBackground = msg.IsDark()
 	case messages.RequestError:
 		return m, nav.Update(msg)
 	case historyUpdated:
@@ -59,7 +67,7 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case tea.WindowSizeMsg:
 		g.Window.SetSize(msg)
 		m.alert = newAlertModel(msg.Width - 2)
-	case tea.KeyMsg:
+	case tea.KeyPressMsg:
 		switch {
 		case key.Matches(msg, consts.AppKeyMap.History):
 			switch nav.CurrentPage().(type) {
@@ -107,7 +115,7 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	return m, tea.Batch(cmds...)
 }
 
-func (m Model) View() string {
+func (m Model) View() tea.View {
 
 	var (
 		w, h = g.Window.GetSize()
@@ -128,5 +136,7 @@ func (m Model) View() string {
 		content = lipgloss.JoinVertical(lipgloss.Top, body, footer)
 	}
 
-	return m.alert.Render(content)
+	v := tea.NewView(m.alert.Render(content))
+	v.AltScreen = true
+	return v
 }

@@ -7,7 +7,7 @@ import (
 	"path/filepath"
 	"testing"
 
-	tea "github.com/charmbracelet/bubbletea"
+	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
 	"github.com/seth-shi/go-v2ex/v2/g"
 	"github.com/seth-shi/go-v2ex/v2/messages"
@@ -99,17 +99,17 @@ func TestSuccessfulDetailPersistsHistoryAndReopensAfterRestart(t *testing.T) {
 	require.True(t, page.loaded)
 	require.Len(t, page.entries, 2)
 	require.EqualValues(t, 41, page.entries[0].TopicID)
-	require.Contains(t, ansi.Strip(page.View()), "更新标题 继续")
+	require.Contains(t, ansi.Strip(page.View().Content), "更新标题 继续")
 
 	// Check both the recent entry and another selected row. Inspect the push
 	// message without applying navigation, which would initialize network IO.
 	for _, wantID := range []int64{41, 42} {
-		_, open := page.Update(tea.KeyMsg{Type: tea.KeyEnter})
+		_, open := page.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
 		require.NotNil(t, open)
 		target, ok := open().(detailPage)
 		require.True(t, ok, "Enter must navigate to a detail page")
 		require.Equal(t, wantID, target.id)
-		moved, _ := page.Update(tea.KeyMsg{Type: tea.KeyDown})
+		moved, _ := page.Update(tea.KeyPressMsg{Code: tea.KeyDown})
 		page = moved.(historyPage)
 	}
 }
@@ -154,8 +154,8 @@ func TestEmptyHistoryCannotOpenTopic(t *testing.T) {
 	page := newHistoryPage()
 	updated, _ := page.Update(loadHistory()())
 	page = updated.(historyPage)
-	require.Contains(t, page.View(), "还没有阅读历史")
-	for _, key := range []tea.KeyMsg{{Type: tea.KeyEnter}, {Type: tea.KeyUp}, {Type: tea.KeyDown}} {
+	require.Contains(t, page.View().Content, "还没有阅读历史")
+	for _, key := range []tea.KeyPressMsg{{Code: tea.KeyEnter}, {Code: tea.KeyUp}, {Code: tea.KeyDown}} {
 		updated, command := page.Update(key)
 		require.Nil(t, command)
 		page = updated.(historyPage)
@@ -184,18 +184,18 @@ func TestHistoryListKeepsLastSelectedEntryVisibleAtCommonSizes(t *testing.T) {
 		t.Run(fmt.Sprintf("%dx%d", size.Width, size.Height), func(t *testing.T) {
 			g.Window.SetSize(size)
 			page := historyPage{entries: entries, loaded: true}
-			view := ansi.Strip(page.View())
+			view := ansi.Strip(page.View().Content)
 			assertViewFits(t, view, size.Width, size.Height-1)
 			require.Contains(t, view, "记录001")
 			require.Contains(t, view, "author001")
 
 			// Up from the first row wraps to the final row, forcing the list
 			// viewport to reveal its title and metadata above the footer.
-			updated, command := page.Update(tea.KeyMsg{Type: tea.KeyUp})
+			updated, command := page.Update(tea.KeyPressMsg{Code: tea.KeyUp})
 			require.Nil(t, command)
 			page = updated.(historyPage)
 			require.Equal(t, 199, page.index)
-			view = ansi.Strip(page.View())
+			view = ansi.Strip(page.View().Content)
 			assertViewFits(t, view, size.Width, size.Height-1)
 			require.Contains(t, view, "记录200")
 			require.Contains(t, view, "author200", "the last selected row's metadata must not be clipped")

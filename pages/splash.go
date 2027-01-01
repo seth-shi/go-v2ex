@@ -4,7 +4,7 @@ import (
 	"context"
 	"strings"
 
-	tea "github.com/charmbracelet/bubbletea"
+	tea "charm.land/bubbletea/v2"
 	"github.com/seth-shi/go-v2ex/v2/api"
 	"github.com/seth-shi/go-v2ex/v2/commands"
 	"github.com/seth-shi/go-v2ex/v2/g"
@@ -46,7 +46,7 @@ func (m splashPage) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	switch msg := msg.(type) {
 	case messages.LoadConfigResult:
 		return m.onConfigResult(msg)
-	case tea.KeyMsg:
+	case tea.KeyPressMsg:
 		if m.showWelcome && msg.String() == "enter" {
 			return m.continueAfterWelcome()
 		}
@@ -112,9 +112,9 @@ func mainPageCommands(conf *model.FileConfig) []tea.Cmd {
 	))
 }
 
-func (m splashPage) View() string {
+func (m splashPage) View() tea.View {
 	if m.showWelcome {
-		return welcomeView()
+		return tea.NewView(welcomeView())
 	}
-	return loadingView("正在连接 V2EX")
+	return tea.NewView(loadingView("正在连接 V2EX"))
 }

@@ -5,7 +5,7 @@ import (
 	"reflect"
 	"testing"
 
-	tea "github.com/charmbracelet/bubbletea"
+	tea "charm.land/bubbletea/v2"
 	"github.com/seth-shi/go-v2ex/v2/messages"
 )
 
@@ -22,8 +22,8 @@ type responsePage struct {
 	lifecycle *responseLifecycle
 }
 
-func (m responsePage) Init() tea.Cmd { return nil }
-func (m responsePage) View() string  { return "page" }
+func (m responsePage) Init() tea.Cmd  { return nil }
+func (m responsePage) View() tea.View { return tea.NewView("page") }
 func (m responsePage) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	m.updates++
 	m.last = msg
@@ -129,7 +129,7 @@ func TestScopedResponsesDropExpiredRequestsAndOtherTopics(t *testing.T) {
 
 func TestOrdinaryInputOnlyUpdatesCurrentPage(t *testing.T) {
 	installResponseNavigator(t, responsePage{}, responsePage{requestID: 7, topicID: 42})
-	Update(tea.KeyMsg{Type: tea.KeyDown})
+	Update(tea.KeyPressMsg{Code: tea.KeyDown})
 	if nav.curr.(responsePage).updates != 1 || nav.histories[0].(responsePage).updates != 0 {
 		t.Fatal("keyboard input must not be routed to hidden pages")
 	}

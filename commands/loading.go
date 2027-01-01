@@ -4,7 +4,7 @@ import (
 	"fmt"
 	"sync/atomic"
 
-	tea "github.com/charmbracelet/bubbletea"
+	tea "charm.land/bubbletea/v2"
 	"github.com/seth-shi/go-v2ex/v2/messages"
 )
 
