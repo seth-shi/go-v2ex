@@ -1,39 +1,73 @@
 package styles
 
 import (
+	"image/color"
+	"sync/atomic"
+
 	"charm.land/lipgloss/v2"
-	"charm.land/lipgloss/v2/compat"
 )
+
+var darkBackground atomic.Bool
+
+func init() {
+	// Default to dark palette until Bubble Tea reports tea.BackgroundColorMsg.
+	// This avoids lipgloss/v2/compat's blocking stdin/stdout OSC 11 query at init time.
+	darkBackground.Store(true)
+}
+
+// IsDarkBackground reports the active terminal background mode in a goroutine-safe way.
+func IsDarkBackground() bool {
+	return darkBackground.Load()
+}
+
+// SetDarkBackground updates the active terminal background mode when Bubble Tea
+// receives tea.BackgroundColorMsg (or during tests).
+func SetDarkBackground(isDark bool) {
+	darkBackground.Store(isDark)
+}
+
+// AdaptiveColor implements image/color.Color and resolves Light or Dark at render time.
+type AdaptiveColor struct {
+	Light color.Color
+	Dark  color.Color
+}
+
+func (c AdaptiveColor) RGBA() (uint32, uint32, uint32, uint32) {
+	if IsDarkBackground() {
+		return c.Dark.RGBA()
+	}
+	return c.Light.RGBA()
+}
 
 // Theme keeps the application palette in one place. Adaptive colors make the
 // UI readable in both dark and light terminals without every page knowing
 // which palette is active.
 var Theme = struct {
-	Accent     compat.AdaptiveColor
-	OnAccent   compat.AdaptiveColor
-	AccentDim  compat.AdaptiveColor
-	Text       compat.AdaptiveColor
-	Muted      compat.AdaptiveColor
-	Subtle     compat.AdaptiveColor
-	Surface    compat.AdaptiveColor
-	Selected   compat.AdaptiveColor
-	OnSelected compat.AdaptiveColor
-	Success    compat.AdaptiveColor
-	Warning    compat.AdaptiveColor
-	Danger     compat.AdaptiveColor
+	Accent     AdaptiveColor
+	OnAccent   AdaptiveColor
+	AccentDim  AdaptiveColor
+	Text       AdaptiveColor
+	Muted      AdaptiveColor
+	Subtle     AdaptiveColor
+	Surface    AdaptiveColor
+	Selected   AdaptiveColor
+	OnSelected AdaptiveColor
+	Success    AdaptiveColor
+	Warning    AdaptiveColor
+	Danger     AdaptiveColor
 }{
-	Accent:     compat.AdaptiveColor{Light: lipgloss.Color("#0067C0"), Dark: lipgloss.Color("#64B5F6")},
-	OnAccent:   compat.AdaptiveColor{Light: lipgloss.Color("#FFFFFF"), Dark: lipgloss.Color("#0B1722")},
-	AccentDim:  compat.AdaptiveColor{Light: lipgloss.Color("#DCEEFF"), Dark: lipgloss.Color("#17324A")},
-	Text:       compat.AdaptiveColor{Light: lipgloss.Color("#18212B"), Dark: lipgloss.Color("#E6EDF3")},
-	Muted:      compat.AdaptiveColor{Light: lipgloss.Color("#66717E"), Dark: lipgloss.Color("#8B98A5")},
-	Subtle:     compat.AdaptiveColor{Light: lipgloss.Color("#D7DEE5"), Dark: lipgloss.Color("#34404C")},
-	Surface:    compat.AdaptiveColor{Light: lipgloss.Color("#F5F8FA"), Dark: lipgloss.Color("#17212B")},
-	Selected:   compat.AdaptiveColor{Light: lipgloss.Color("#005FB8"), Dark: lipgloss.Color("#275D91")},
-	OnSelected: compat.AdaptiveColor{Light: lipgloss.Color("#FFFFFF"), Dark: lipgloss.Color("#FFFFFF")},
-	Success:    compat.AdaptiveColor{Light: lipgloss.Color("#13795B"), Dark: lipgloss.Color("#5AD7A0")},
-	Warning:    compat.AdaptiveColor{Light: lipgloss.Color("#A15C00"), Dark: lipgloss.Color("#F5B942")},
-	Danger:     compat.AdaptiveColor{Light: lipgloss.Color("#C4384B"), Dark: lipgloss.Color("#FF7B8B")},
+	Accent:     AdaptiveColor{Light: lipgloss.Color("#0067C0"), Dark: lipgloss.Color("#64B5F6")},
+	OnAccent:   AdaptiveColor{Light: lipgloss.Color("#FFFFFF"), Dark: lipgloss.Color("#0B1722")},
+	AccentDim:  AdaptiveColor{Light: lipgloss.Color("#DCEEFF"), Dark: lipgloss.Color("#17324A")},
+	Text:       AdaptiveColor{Light: lipgloss.Color("#18212B"), Dark: lipgloss.Color("#E6EDF3")},
+	Muted:      AdaptiveColor{Light: lipgloss.Color("#66717E"), Dark: lipgloss.Color("#8B98A5")},
+	Subtle:     AdaptiveColor{Light: lipgloss.Color("#D7DEE5"), Dark: lipgloss.Color("#34404C")},
+	Surface:    AdaptiveColor{Light: lipgloss.Color("#F5F8FA"), Dark: lipgloss.Color("#17212B")},
+	Selected:   AdaptiveColor{Light: lipgloss.Color("#005FB8"), Dark: lipgloss.Color("#275D91")},
+	OnSelected: AdaptiveColor{Light: lipgloss.Color("#FFFFFF"), Dark: lipgloss.Color("#FFFFFF")},
+	Success:    AdaptiveColor{Light: lipgloss.Color("#13795B"), Dark: lipgloss.Color("#5AD7A0")},
+	Warning:    AdaptiveColor{Light: lipgloss.Color("#A15C00"), Dark: lipgloss.Color("#F5B942")},
+	Danger:     AdaptiveColor{Light: lipgloss.Color("#C4384B"), Dark: lipgloss.Color("#FF7B8B")},
 }
 
 var (

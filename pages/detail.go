@@ -361,7 +361,7 @@ func (m detailPage) buildContent() string {
 	// Replies use a light separator instead of nested boxes.
 	var replyContent strings.Builder
 	for i, r := range m.contentReply {
-		opText := lo.If(r.Member.Id == m.contentDetail.Member.Id, " "+styles.MemberOp).Else("")
+		opText := lo.If(r.Member.Id == m.contentDetail.Member.Id, " "+styles.MemberOp()).Else("")
 		left := styles.Active.Bold(true).Render(fmt.Sprintf("#%d", i+1)) + "  " + styles.Title.Render(r.Member.GetUserNameLabel(me.Id)) + opText
 		timeText := relativeTime(r.Created)
 		left = ansi.TruncateWc(left, max(w-lipgloss.Width(timeText)-2, 8), "…")

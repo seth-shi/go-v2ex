@@ -7,7 +7,6 @@ import (
 	"charm.land/bubbles/v2/textinput"
 	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
-	"charm.land/lipgloss/v2/compat"
 	"github.com/charmbracelet/x/ansi"
 	"github.com/muesli/reflow/wrap"
 	"github.com/pkg/browser"
@@ -38,7 +37,7 @@ type settingPage struct {
 }
 
 func newInputStyles() textinput.Styles {
-	s := textinput.DefaultStyles(compat.HasDarkBackground)
+	s := textinput.DefaultStyles(styles.IsDarkBackground())
 	s.Focused.Prompt = focusedStyle
 	s.Focused.Text = focusedStyle
 	s.Focused.Placeholder = blurredStyle

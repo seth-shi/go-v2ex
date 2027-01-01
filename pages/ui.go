@@ -6,12 +6,12 @@ import (
 	"charm.land/bubbles/v2/key"
 	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
-	"charm.land/lipgloss/v2/compat"
 	"github.com/seth-shi/go-v2ex/v2/commands"
 	"github.com/seth-shi/go-v2ex/v2/consts"
 	"github.com/seth-shi/go-v2ex/v2/g"
 	"github.com/seth-shi/go-v2ex/v2/messages"
 	"github.com/seth-shi/go-v2ex/v2/nav"
+	"github.com/seth-shi/go-v2ex/v2/styles"
 	"go.dalton.dog/bubbleup/v2"
 )
 
@@ -57,7 +57,7 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 
 	switch msg := msg.(type) {
 	case tea.BackgroundColorMsg:
-		compat.HasDarkBackground = msg.IsDark()
+		styles.SetDarkBackground(msg.IsDark())
 	case messages.RequestError:
 		return m, nav.Update(msg)
 	case historyUpdated:

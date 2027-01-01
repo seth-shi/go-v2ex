@@ -10,7 +10,6 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
-	"charm.land/lipgloss/v2/compat"
 	"github.com/charmbracelet/x/ansi"
 	"github.com/seth-shi/go-v2ex/v2/g"
 	"github.com/seth-shi/go-v2ex/v2/model"
@@ -186,16 +185,16 @@ func TestCompactHistoryUsesTableAndDenseNarrowRows(t *testing.T) {
 
 func TestCompactSelectedRowsUseFullHighlightIncludingReadTopics(t *testing.T) {
 	useTemporaryHistory(t)
-	originalDark := compat.HasDarkBackground
+	originalDark := styles.IsDarkBackground()
 	t.Cleanup(func() {
-		compat.HasDarkBackground = originalDark
+		styles.SetDarkBackground(originalDark)
 	})
 	for _, dark := range []bool{false, true} {
 		for _, width := range []int{40, 80} {
 			for _, read := range []bool{false, true} {
 				name := fmt.Sprintf("dark=%t/width=%d/read=%t", dark, width, read)
 				t.Run(name, func(t *testing.T) {
-					compat.HasDarkBackground = dark
+					styles.SetDarkBackground(dark)
 					g.Window.SetSize(tea.WindowSizeMsg{Width: width, Height: 24})
 					g.History = model.NewHistoryStore(filepath.Join(t.TempDir(), "history.json"))
 					if read {
