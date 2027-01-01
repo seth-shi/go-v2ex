@@ -4,7 +4,7 @@ import (
 	"fmt"
 
 	"charm.land/bubbles/v2/key"
-	"github.com/seth-shi/go-v2ex/v2/styles"
+	"github.com/seth-shi/go-v2ex/v3/styles"
 )
 
 type KeyMap struct {

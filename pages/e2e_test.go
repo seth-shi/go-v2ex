@@ -11,7 +11,7 @@ import (
 	tea "charm.land/bubbletea/v2"
 	"charm.land/cvt"
 	"github.com/mitchellh/go-homedir"
-	"github.com/seth-shi/go-v2ex/v2/model"
+	"github.com/seth-shi/go-v2ex/v3/model"
 	"github.com/stretchr/testify/require"
 )
 

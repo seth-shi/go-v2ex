@@ -6,11 +6,11 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
-	"github.com/seth-shi/go-v2ex/v2/g"
-	"github.com/seth-shi/go-v2ex/v2/messages"
-	"github.com/seth-shi/go-v2ex/v2/model"
-	"github.com/seth-shi/go-v2ex/v2/nav"
-	"github.com/seth-shi/go-v2ex/v2/response"
+	"github.com/seth-shi/go-v2ex/v3/g"
+	"github.com/seth-shi/go-v2ex/v3/messages"
+	"github.com/seth-shi/go-v2ex/v3/model"
+	"github.com/seth-shi/go-v2ex/v3/nav"
+	"github.com/seth-shi/go-v2ex/v3/response"
 	"github.com/stretchr/testify/require"
 )
 

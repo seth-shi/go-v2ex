@@ -6,12 +6,12 @@ import (
 	"charm.land/bubbles/v2/key"
 	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
-	"github.com/seth-shi/go-v2ex/v2/commands"
-	"github.com/seth-shi/go-v2ex/v2/consts"
-	"github.com/seth-shi/go-v2ex/v2/g"
-	"github.com/seth-shi/go-v2ex/v2/messages"
-	"github.com/seth-shi/go-v2ex/v2/nav"
-	"github.com/seth-shi/go-v2ex/v2/styles"
+	"github.com/seth-shi/go-v2ex/v3/commands"
+	"github.com/seth-shi/go-v2ex/v3/consts"
+	"github.com/seth-shi/go-v2ex/v3/g"
+	"github.com/seth-shi/go-v2ex/v3/messages"
+	"github.com/seth-shi/go-v2ex/v3/nav"
+	"github.com/seth-shi/go-v2ex/v3/styles"
 	"go.dalton.dog/bubbleup/v2"
 )
 

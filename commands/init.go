@@ -2,8 +2,8 @@ package commands
 
 import (
 	tea "charm.land/bubbletea/v2"
-	"github.com/seth-shi/go-v2ex/v2/messages"
-	"github.com/seth-shi/go-v2ex/v2/pkg"
+	"github.com/seth-shi/go-v2ex/v3/messages"
+	"github.com/seth-shi/go-v2ex/v3/pkg"
 )
 
 func CheckAppHasNewVersion(currVersion string) tea.Cmd {

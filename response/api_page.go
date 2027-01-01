@@ -3,8 +3,8 @@ package response
 import (
 	"fmt"
 
-	"github.com/seth-shi/go-v2ex/v2/consts"
-	"github.com/seth-shi/go-v2ex/v2/pkg"
+	"github.com/seth-shi/go-v2ex/v3/consts"
+	"github.com/seth-shi/go-v2ex/v3/pkg"
 )
 
 type PerTenPageInfo struct {

@@ -6,8 +6,8 @@ import (
 	"fmt"
 
 	tea "charm.land/bubbletea/v2"
-	"github.com/seth-shi/go-v2ex/v2/messages"
-	"github.com/seth-shi/go-v2ex/v2/response"
+	"github.com/seth-shi/go-v2ex/v3/messages"
+	"github.com/seth-shi/go-v2ex/v3/response"
 )
 
 func (cli *v2exClient) GetDetail(ctx context.Context, id int64, ids ...uint64) tea.Cmd {

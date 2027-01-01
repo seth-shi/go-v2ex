@@ -22,8 +22,8 @@ import (
 
 	"github.com/eliukblau/pixterm/pkg/ansimage"
 	"github.com/samber/lo"
-	"github.com/seth-shi/go-v2ex/v2/model"
-	"github.com/seth-shi/go-v2ex/v2/styles"
+	"github.com/seth-shi/go-v2ex/v3/model"
+	"github.com/seth-shi/go-v2ex/v3/styles"
 	_ "golang.org/x/image/webp"
 	"resty.dev/v3"
 )

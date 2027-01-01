@@ -6,9 +6,9 @@ import (
 	"fmt"
 
 	"github.com/samber/lo"
-	"github.com/seth-shi/go-v2ex/v2/consts"
-	"github.com/seth-shi/go-v2ex/v2/pkg"
-	"github.com/seth-shi/go-v2ex/v2/response"
+	"github.com/seth-shi/go-v2ex/v3/consts"
+	"github.com/seth-shi/go-v2ex/v3/pkg"
+	"github.com/seth-shi/go-v2ex/v3/response"
 )
 
 var errPublicTopicNotFound = errors.New("公开接口未返回主题")
