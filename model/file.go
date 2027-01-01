@@ -9,7 +9,7 @@ import (
 	"strings"
 
 	"github.com/mitchellh/go-homedir"
-	"github.com/seth-shi/go-v2ex/v2/consts"
+	"github.com/seth-shi/go-v2ex/v3/consts"
 )
 
 const (
@@ -25,17 +25,73 @@ type FileConfig struct {
 	ShowMode       int    `json:"show_mode"`
 	Env            string `json:"env"`
 	OnboardingDone bool   `json:"onboarding_done"`
+	Proxy          string `json:"proxy,omitempty"`
+	ThemeMode      string `json:"theme_mode,omitempty"`
+	SplitPreview   *bool  `json:"split_preview,omitempty"`
 }
 
+const (
+	ThemeModeAuto  = "auto"
+	ThemeModeDark  = "dark"
+	ThemeModeLight = "light"
+)
+
 func NewDefaultFileConfig() *FileConfig {
+	preview := true
 	return &FileConfig{
-		Token:     "",
-		MyNodes:   "",
-		Timeout:   5,
-		ActiveTab: 0,
-		ShowMode:  consts.ShowModeAll,
-		Env:       envProduction,
+		Token:        "",
+		MyNodes:      "",
+		Timeout:      5,
+		ActiveTab:    0,
+		ShowMode:     consts.ShowModeAll,
+		Env:          envProduction,
+		ThemeMode:    ThemeModeAuto,
+		SplitPreview: &preview,
 	}
+}
+
+func (c *FileConfig) EffectiveTimeout() uint {
+	if c == nil || c.Timeout < 1 || c.Timeout > 120 {
+		return 5
+	}
+	return c.Timeout
+}
+
+func (c *FileConfig) EffectiveThemeMode() string {
+	if c == nil {
+		return ThemeModeAuto
+	}
+	switch strings.ToLower(strings.TrimSpace(c.ThemeMode)) {
+	case ThemeModeDark:
+		return ThemeModeDark
+	case ThemeModeLight:
+		return ThemeModeLight
+	default:
+		return ThemeModeAuto
+	}
+}
+
+func (c *FileConfig) GetThemeModeText() string {
+	switch c.EffectiveThemeMode() {
+	case ThemeModeDark:
+		return "深色主题"
+	case ThemeModeLight:
+		return "浅色主题"
+	default:
+		return "跟随终端"
+	}
+}
+
+func (c *FileConfig) EnableSplitPreview() bool {
+	if c == nil || c.SplitPreview == nil {
+		return true
+	}
+	return *c.SplitPreview
+}
+
+func (c *FileConfig) SetSplitPreview(enabled bool) {
+	v := enabled
+	c.SplitPreview = &v
 }
 
 // ClearLegacyDefaultToken removes only the credential bundled by older
@@ -59,14 +115,22 @@ func (c *FileConfig) IsMockEnv() bool {
 	return strings.Contains(c.Env, "mock")
 }
 
+func (c *FileConfig) normalizedShowMode() int {
+	if c == nil || c.ShowMode < consts.ShowModeAll || c.ShowMode > consts.ShowModeHideAll {
+		return consts.ShowModeAll
+	}
+	return c.ShowMode
+}
+
 func (c *FileConfig) SwitchShowMode() int {
-	c.ShowMode++
+	c.ShowMode = c.normalizedShowMode() + 1
 	if c.ShowMode > consts.ShowModeHideAll {
 		c.ShowMode = consts.ShowModeAll
 	}
 
 	return c.ShowMode
 }
+
 func (c *FileConfig) GetShowModeText() string {
 	var (
 		m = map[int]string{
@@ -76,20 +140,21 @@ func (c *FileConfig) GetShowModeText() string {
 		}
 	)
 
-	return m[c.ShowMode]
+	return m[c.normalizedShowMode()]
 }
 
 func (c *FileConfig) ShowFooter() bool {
-	return c.ShowMode != consts.ShowModeHideAll
+	return c.normalizedShowMode() != consts.ShowModeHideAll
 }
 
 func (c *FileConfig) ShowHelp() bool {
-	return c.ShowMode == consts.ShowModeAll
+	return c.normalizedShowMode() == consts.ShowModeAll
 }
 
 func (c *FileConfig) ShowLimit() bool {
-	return c.ShowMode != consts.ShowModeHideAll &&
-		c.ShowMode != consts.ShowModeHideLimit
+	mode := c.normalizedShowMode()
+	return mode != consts.ShowModeHideAll &&
+		mode != consts.ShowModeHideLimit
 }
 
 func SaveToFile(conf *FileConfig) error {

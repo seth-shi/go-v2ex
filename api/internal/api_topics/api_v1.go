@@ -10,8 +10,8 @@ import (
 	"sync/atomic"
 
 	"github.com/samber/lo"
-	"github.com/seth-shi/go-v2ex/v2/g"
-	"github.com/seth-shi/go-v2ex/v2/response"
+	"github.com/seth-shi/go-v2ex/v3/g"
+	"github.com/seth-shi/go-v2ex/v3/response"
 	"golang.org/x/sync/errgroup"
 	"resty.dev/v3"
 )

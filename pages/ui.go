@@ -6,12 +6,12 @@ import (
 	"charm.land/bubbles/v2/key"
 	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
-	"github.com/seth-shi/go-v2ex/v2/commands"
-	"github.com/seth-shi/go-v2ex/v2/consts"
-	"github.com/seth-shi/go-v2ex/v2/g"
-	"github.com/seth-shi/go-v2ex/v2/messages"
-	"github.com/seth-shi/go-v2ex/v2/nav"
-	"github.com/seth-shi/go-v2ex/v2/styles"
+	"github.com/seth-shi/go-v2ex/v3/commands"
+	"github.com/seth-shi/go-v2ex/v3/consts"
+	"github.com/seth-shi/go-v2ex/v3/g"
+	"github.com/seth-shi/go-v2ex/v3/messages"
+	"github.com/seth-shi/go-v2ex/v3/nav"
+	"github.com/seth-shi/go-v2ex/v3/styles"
 	"go.dalton.dog/bubbleup/v2"
 )
 
@@ -28,9 +28,40 @@ func NewUI(appVersion string) Model {
 }
 
 func newAlertModel(width int) bubbleup.AlertModel {
-	alert := bubbleup.NewAlertModel(max(width, 20), false, 5*time.Second)
-	registerDefaultAlertTypes(alert)
-	return *alert
+	maxAlertWidth := min(max(width/2, 24), 50)
+	base := bubbleup.NewAlertModel(maxAlertWidth, false, 4*time.Second)
+	registerDefaultAlertTypes(base)
+	return base.
+		WithMinWidth(min(18, maxAlertWidth)).
+		WithPosition(bubbleup.TopRightPosition)
+}
+
+func isPageCapturingInput() bool {
+	switch p := nav.CurrentPage().(type) {
+	case settingPage, helpPage, bossPage:
+		// Modal / overlay pages own all single-key inputs (including Space, ?, =, u, v, ,).
+		return true
+	case nav.InputCapturer:
+		return p.CapturesInput()
+	default:
+		return false
+	}
+}
+
+func isPageInterceptingEscape() bool {
+	if interceptor, ok := nav.CurrentPage().(nav.EscapeInterceptor); ok {
+		return interceptor.InterceptEscape()
+	}
+	return false
+}
+
+func activeWindowTitle() string {
+	if titled, ok := nav.CurrentPage().(nav.TitledPage); ok {
+		if t := titled.WindowTitle(); t != "" {
+			return t
+		}
+	}
+	return "Go V2EX"
 }
 
 func (m Model) Init() tea.Cmd {
@@ -38,10 +69,8 @@ func (m Model) Init() tea.Cmd {
 	return tea.Batch(
 		tea.RequestBackgroundColor,
 		tea.Sequence(
-			// 跳转到开平页面
 			m.footer.Init(),
 			m.alert.Init(),
-			// 跳转去开屏页面
 			nav.Push(newSplashPage()),
 		),
 	)
@@ -68,33 +97,69 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		g.Window.SetSize(msg)
 		m.alert = newAlertModel(msg.Width - 2)
 	case tea.KeyPressMsg:
-		switch {
-		case key.Matches(msg, consts.AppKeyMap.History):
-			switch nav.CurrentPage().(type) {
-			case topicPage, detailPage, historyPage:
-				return m, nav.PushOrBack(newHistoryPage())
-			}
-		case key.Matches(msg, consts.AppKeyMap.Space):
-			cmds = append(cmds, nav.PushOrBack(newBossPage()))
-		case key.Matches(msg, consts.AppKeyMap.HelpPage):
-			cmds = append(cmds, nav.PushOrBack(newHelpPage()))
-		case key.Matches(msg, consts.AppKeyMap.SettingPage):
-			// Comma opens settings from regular pages, but remains available as
-			// the node separator while editing the settings form.
-			if nav.IsActivePage(newSettingPage()) {
-				if msg.String() == "," {
-					break
-				}
+		// Ctrl+C always exits immediately from anywhere.
+		if msg.String() == "ctrl+c" {
+			return m, tea.Quit
+		}
+
+		// Explicit modal page exit rules so keys like Space, ?, =, u, , are NEVER hijacked inside modals.
+		switch curr := nav.CurrentPage().(type) {
+		case settingPage:
+			if msg.String() == "`" || (msg.String() == "esc" && !curr.InterceptEscape()) {
 				return m, nav.Back()
 			}
-			cmds = append(cmds, nav.PushOrBack(newSettingPage()))
-		case key.Matches(msg, consts.AppKeyMap.KeyQ):
-			if nav.IsActivePage(newTopicPage()) {
+		case helpPage:
+			if msg.String() == "?" || msg.String() == "q" || msg.String() == "esc" || msg.String() == "space" {
+				return m, nav.Back()
+			}
+		case bossPage:
+			if key.Matches(msg, consts.AppKeyMap.Space) || msg.String() == "q" {
+				return m, nav.Back()
+			}
+			if msg.String() == "esc" {
 				return m, tea.Quit
 			}
-			return m, nav.Back()
-		case key.Matches(msg, consts.AppKeyMap.CtrlQuit):
-			return m, tea.Quit
+		case splashPage:
+			if msg.String() == "esc" {
+				return m, tea.Quit
+			}
+			if curr.showWelcome {
+				if key.Matches(msg, consts.AppKeyMap.SettingPage) {
+					return m, nav.Push(newSettingPage())
+				}
+				if key.Matches(msg, consts.AppKeyMap.HelpPage) {
+					return m, nav.Push(newHelpPage())
+				}
+			}
+		default:
+			// Regular browse pages: topicPage, detailPage, historyPage.
+			if msg.String() == "esc" {
+				if !isPageInterceptingEscape() {
+					if nav.IsActivePage(newTopicPage()) || len(nav.Histories()) == 0 {
+						return m, tea.Quit
+					}
+					return m, nav.Back()
+				}
+			} else if !isPageCapturingInput() {
+				switch {
+				case key.Matches(msg, consts.AppKeyMap.History):
+					switch nav.CurrentPage().(type) {
+					case topicPage, detailPage, historyPage:
+						return m, nav.PushOrBack(newHistoryPage())
+					}
+				case key.Matches(msg, consts.AppKeyMap.Space):
+					return m, nav.Push(newBossPage())
+				case key.Matches(msg, consts.AppKeyMap.HelpPage):
+					return m, nav.Push(newHelpPage())
+				case key.Matches(msg, consts.AppKeyMap.SettingPage):
+					return m, nav.Push(newSettingPage())
+				case key.Matches(msg, consts.AppKeyMap.KeyQ):
+					if nav.IsActivePage(newTopicPage()) {
+						return m, tea.Quit
+					}
+					return m, nav.Back()
+				}
+			}
 		}
 	}
 
@@ -138,5 +203,6 @@ func (m Model) View() tea.View {
 
 	v := tea.NewView(m.alert.Render(content))
 	v.AltScreen = true
+	v.WindowTitle = activeWindowTitle()
 	return v
 }

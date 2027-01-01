@@ -3,7 +3,7 @@ package api
 import (
 	"testing"
 
-	"github.com/seth-shi/go-v2ex/v2/response"
+	"github.com/seth-shi/go-v2ex/v3/response"
 	"github.com/stretchr/testify/require"
 )
 

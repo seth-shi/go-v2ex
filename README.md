@@ -13,41 +13,40 @@
 | Linux   | amd64      | [go-v2ex-linux-amd64.tar.gz](https://github.com/seth-shi/go-v2ex/releases/latest/download/go-v2ex-linux-amd64.tar.gz)   |
 | Linux   | arm64      | [go-v2ex-linux-arm64.tar.gz](https://github.com/seth-shi/go-v2ex/releases/latest/download/go-v2ex-linux-arm64.tar.gz)   |
 | Windows | amd64      | [go-v2ex-windows-amd64.zip](https://github.com/seth-shi/go-v2ex/releases/latest/download/go-v2ex-windows-amd64.zip)     |
-| Go      | 直装(免配环境变量) | `go install github.com/seth-shi/go-v2ex/v2@latest`                                                                      |
+| Go      | 直装(免配环境变量) | `go install github.com/seth-shi/go-v2ex/v3@latest`                                                                      |
 * 解压压缩包中的二进制文件放到环境变量目录
 * 运行 `go-v2ex` 命令即可启动程序。
 
 ## 功能特性
-- **紧凑布局**：80 列及以上对齐显示节点、标题、作者、回复和活跃时间，窄屏使用双行列表；整行蓝色高亮选中项，适配浅深色终端
-- **刷新重试**：按 `Ctrl+R` 获取最新内容；请求失败后可重试，已有内容保留可读
-- **本地历史**：按 `v` 查看最近读过的主题，支持重新打开，已读主题在列表中标记
-- **自动更新**：按 `u` 键可从 GitHub 检查并安装最新版本
-- **支持预览图片**：支持查看图片
-- **多节点切换**：支持自定义节点列表
-- **主题浏览**：查看最新/热门主题，支持分页翻页
-- **详情查看**：查看主题完整内容及评论列表（支持加载更多评论）
-- **快捷操作**：通过快捷键快速切换页面、退出程序等
-- **配置管理**：支持设置 API 令牌（用于部分高级功能）和自定义节点列表
+- **现代响应式布局**：基于 **Bubble Tea v2** 构建；80 列及以上采用紧凑对齐表格，宽屏（≥126 列）在包含摘要时自动展示右侧预览卡，窄屏自适应切换双行列表；支持 `跟随终端 / 深色 / 浅色` 三档主题
+- **一屏式设置中心**：按 `,` 打开设置，支持 **Token 密码掩码与在线验证**、**15 个常用节点空格快选**、**内置 HTTP/SOCKS5 代理热生效**（支持填 `direct` 忽略系统环境变量直连）
+- **高效检索与阅读**：列表与历史支持 `/` 实时过滤与 `n` 节点分组速选；详情页支持 `/` 全文搜索高亮、`c` 一键跳至评论区、`f` 只看楼主，以及 `@用户` / `#楼层` 着色
+- **终端彩图与 Base64 解码**：详情页按 `r` 支持在终端内直接解码渲染 PNG / JPG / GIF / WebP 图片与 Base64 文本
+- **刷新重试与本地历史**：按 `Ctrl+R` 刷新或失败重试；按 `v` 查看、搜索、删除本地阅读历史，已读主题自动降噪标记
+- **自动更新与老板键**：按 `u` 检查并安装 GitHub 最新版本；按 `Space` 一键切入老板键伪装界面（`Tab` 切换伪装场景）
 
 ## 常用快捷键
 
 | 按键 | 作用 |
 | --- | --- |
-| `↑` / `↓`、`j` / `k` | 选择主题、历史记录，或滚动正文 |
-| `←` / `→`、`h` / `l` | 主题列表翻页 |
-| `Tab` / `Shift+Tab` | 切换节点 |
-| `Enter` | 打开主题；详情页加载更多评论 |
-| `Ctrl+R` | 在主题或详情页刷新、重试失败请求 |
-| `v` | 在浏览页面打开本地历史 |
-| `r` | 在详情页解码图片和 Base64 |
-| `F1` | 在详情页用浏览器打开原帖；设置页打开配置文件 |
-| `,` / 反引号 | 打开设置 / 返回 |
-| `?` | 打开 / 关闭快捷键帮助 |
-| `q` | 返回上一页；主题列表退出 |
-| `Esc` / `Ctrl+C` | 退出程序 |
-| `Space` | 老板键 |
-| `=` | 切换底栏显示模式 |
-| `u` | 检查并安装更新 |
+| `↑` / `↓`、`j` / `k`、`w` / `s` | 选择主题、历史记录，或上下滚动正文 |
+| `←` / `→`、`h` / `l`、`a` / `d` | 主题列表上一页/下一页；详情页整页上下翻页 |
+| `g` / `G` | 快速跳至列表或文章顶部 / 底部 |
+| `n` / `Tab` / `Shift+Tab` | `n` 打开节点分组速选面板（支持 `1-9/0` 直达）；`Tab` 循环切换节点 |
+| `/` | 主题列表与历史页实时过滤；详情页全文搜索高亮（`n` / `N` 跳转） |
+| `Enter` | 打开主题；详情页加载下一页评论 |
+| `c` / `f` | 详情页：`c` 在正文顶部与评论区之间往返；`f` 切换“只看楼主” |
+| `r` | 详情页解码渲染图片（PNG/JPG/GIF/WebP）和 Base64 |
+| `Ctrl+R` | 在主题、详情或历史页刷新 / 失败重试 |
+| `v` / `x` / `Ctrl+D` | `v` 打开本地浏览历史；历史页按 `x` 删除单条、连按两次 `Ctrl+D` 清空 |
+| `,` / `` ` `` | 打开单屏偏好设置（支持 `Ctrl+S` 保存、`Ctrl+H` 显隐令牌、`Ctrl+Y` 验证令牌） |
+| `F1` | 详情页用浏览器打开原帖；设置页打开本地配置文件 |
+| `?` | 打开 / 关闭快捷键帮助面板 |
+| `q` / `Esc` | 关闭当前搜索/弹窗或返回上一页；在首页退出程序 |
+| `Ctrl+C` | 任意位置立即退出程序 |
+| `Space` | 老板键（在老板键内按 `Tab` 可切换伪装场景；在设置页内用于勾选节点） |
+| `=` | 切换底部状态栏显示模式 |
+| `u` | 检查并安装应用更新 |
 
 ### 本地浏览历史
 
@@ -65,8 +64,9 @@
 
 
 ## 帮助
-### 设置默认终端代理
-  * 确认已开启**Clash**等代理软件,
+### 配置网络代理
+* **方式一（推荐，应用内直接配置）**：启动 `go-v2ex` 后按 `,` 进入**偏好设置**，在 **网络代理** 一栏填入 `http://127.0.0.1:7890`（或 `socks5://127.0.0.1:1080`），按 `Ctrl+S` 保存即可立即生效；若希望忽略系统环境变量强制直连，可填入 `direct`。
+* **方式二（终端环境变量）**：确认已开启代理软件后设置终端环境变量：
 #### JetBrains
   * **设置** -> **工具** -> **终端** --> **项目设置:代环境变量**填入以下值
   * `http_proxy=http://127.0.0.1:7897;https_proxy=http://127.0.0.1:7897`
@@ -93,5 +93,7 @@
 - [x] 自动更新应用
 
 ## 感谢
-* [https://github.com/charmbracelet/bubbletea](https://github.com/charmbracelet/bubbletea)
-* [https://github.com/charmbracelet/bubbles](https://github.com/charmbracelet/bubbles)
+* [Bubble Tea v2 (`charm.land/bubbletea/v2`)](https://github.com/charmbracelet/bubbletea)
+* [Bubbles v2 (`charm.land/bubbles/v2`)](https://github.com/charmbracelet/bubbles)
+* [Lip Gloss v2 (`charm.land/lipgloss/v2`)](https://github.com/charmbracelet/lipgloss)
+* [Glamour v2 (`charm.land/glamour/v2`)](https://github.com/charmbracelet/glamour)

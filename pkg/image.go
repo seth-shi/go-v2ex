@@ -8,6 +8,9 @@ import (
 	"fmt"
 	"image"
 	"image/color"
+	_ "image/gif"
+	_ "image/jpeg"
+	_ "image/png"
 	"io"
 	"log/slog"
 	"net/http"
@@ -19,8 +22,9 @@ import (
 
 	"github.com/eliukblau/pixterm/pkg/ansimage"
 	"github.com/samber/lo"
-	"github.com/seth-shi/go-v2ex/v2/model"
-	"github.com/seth-shi/go-v2ex/v2/styles"
+	"github.com/seth-shi/go-v2ex/v3/model"
+	"github.com/seth-shi/go-v2ex/v3/styles"
+	_ "golang.org/x/image/webp"
 	"resty.dev/v3"
 )
 
@@ -28,9 +32,9 @@ import (
 var mockImageData []byte
 var errDownloadImageTimeout = errors.New("下载图片超时")
 
-// 正则表达式匹配 http://i.imgur.com/xxxx 或者 http://i.imgur.com/xxxx.png 格式的链接
+// 匹配常见图片链接（含 png/jpg/jpeg/gif/webp 及可选查询参数，排除末尾括号与引号）
 var (
-	imagePattern = regexp.MustCompile(`https?://\S+?\.(?:png|jpe?g)\b`)
+	imagePattern = regexp.MustCompile(`https?://[^\s"'<>)\]]+?\.(?:png|jpe?g|gif|webp)(?:\?[^\s"'<>)\]]*)?`)
 	imgClient    *resty.Client
 )
 

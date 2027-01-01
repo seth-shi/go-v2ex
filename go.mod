@@ -1,4 +1,4 @@
-module github.com/seth-shi/go-v2ex/v2
+module github.com/seth-shi/go-v2ex/v3
 
 go 1.26.0
 

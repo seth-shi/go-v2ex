@@ -3,10 +3,10 @@ package pages
 import (
 	"testing"
 
-	"github.com/seth-shi/go-v2ex/v2/g"
-	"github.com/seth-shi/go-v2ex/v2/messages"
-	"github.com/seth-shi/go-v2ex/v2/model"
-	"github.com/seth-shi/go-v2ex/v2/response"
+	"github.com/seth-shi/go-v2ex/v3/g"
+	"github.com/seth-shi/go-v2ex/v3/messages"
+	"github.com/seth-shi/go-v2ex/v3/model"
+	"github.com/seth-shi/go-v2ex/v3/response"
 	"github.com/stretchr/testify/require"
 )
 
@@ -68,4 +68,22 @@ func TestRefreshFollowsLastPageWhenTheListShrinks(t *testing.T) {
 	require.True(t, actual.loading)
 	require.Equal(t, page.topics, actual.topics)
 	require.NotEqual(t, page.requestID, actual.requestID)
+}
+
+func TestReturningFromSettingsReloadsWhenProxyOrTokenChanges(t *testing.T) {
+	requestPageEnvironment(t)
+	page := newTopicPage()
+	page.loading = false
+	page.loadErr = nil
+
+	changed := *g.Config.Get()
+	changed.Proxy = "127.0.0.1:7890"
+	g.Config.Set(&changed)
+
+	updated, cmd := page.OnEntering()
+	actual := updated.(topicPage)
+	require.NotNil(t, cmd)
+	require.True(t, actual.loading)
+	require.True(t, actual.fresh)
+	require.Equal(t, "127.0.0.1:7890", actual.lastProxy)
 }

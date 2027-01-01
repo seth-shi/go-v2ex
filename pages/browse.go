@@ -8,8 +8,8 @@ import (
 	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
-	"github.com/seth-shi/go-v2ex/v2/g"
-	"github.com/seth-shi/go-v2ex/v2/styles"
+	"github.com/seth-shi/go-v2ex/v3/g"
+	"github.com/seth-shi/go-v2ex/v3/styles"
 )
 
 var requestSequence atomic.Uint64
@@ -93,6 +93,10 @@ func compactHeader(labels []string, widths []int, width int) string {
 }
 
 func compactRow(values []string, widths []int, width int, selected, read bool) string {
+	return compactRowWithHeat(values, widths, width, selected, read, 0)
+}
+
+func compactRowWithHeat(values []string, widths []int, width int, selected, read bool, replies int) string {
 	marker := "  "
 	if read {
 		marker = "· "
@@ -105,11 +109,15 @@ func compactRow(values []string, widths []int, width int, selected, read bool) s
 		cell := compactCell(value, widths[i], i >= 3)
 		if !selected {
 			style := styles.Meta
-			if i == 0 {
+			switch {
+			case i == 0:
 				style = styles.Active
-			}
-			if i == 1 && !read {
+			case i == 1 && !read:
 				style = lipgloss.NewStyle().Foreground(styles.Theme.Text)
+			case i == 3 && replies >= 100:
+				style = lipgloss.NewStyle().Foreground(styles.Theme.Warning).Bold(true)
+			case i == 3 && replies >= 30:
+				style = lipgloss.NewStyle().Foreground(styles.Theme.Accent).Bold(true)
 			}
 			cell = style.Render(cell)
 		}

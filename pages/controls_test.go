@@ -7,8 +7,8 @@ import (
 	"charm.land/bubbles/v2/key"
 	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
-	"github.com/seth-shi/go-v2ex/v2/consts"
-	"github.com/seth-shi/go-v2ex/v2/g"
+	"github.com/seth-shi/go-v2ex/v3/consts"
+	"github.com/seth-shi/go-v2ex/v3/g"
 	"github.com/stretchr/testify/require"
 )
 

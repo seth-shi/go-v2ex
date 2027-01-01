@@ -7,12 +7,12 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 	"github.com/samber/lo"
-	"github.com/seth-shi/go-v2ex/v2/api/internal/api_topics"
-	"github.com/seth-shi/go-v2ex/v2/consts"
-	"github.com/seth-shi/go-v2ex/v2/g"
-	"github.com/seth-shi/go-v2ex/v2/messages"
-	"github.com/seth-shi/go-v2ex/v2/pkg"
-	"github.com/seth-shi/go-v2ex/v2/response"
+	"github.com/seth-shi/go-v2ex/v3/api/internal/api_topics"
+	"github.com/seth-shi/go-v2ex/v3/consts"
+	"github.com/seth-shi/go-v2ex/v3/g"
+	"github.com/seth-shi/go-v2ex/v3/messages"
+	"github.com/seth-shi/go-v2ex/v3/pkg"
+	"github.com/seth-shi/go-v2ex/v3/response"
 )
 
 func (cli *v2exClient) GetTopics(
@@ -132,6 +132,9 @@ func mergeTopicMetadata(topics, metadata []response.TopicResult) []response.Topi
 		}
 		topic.Member = rich.Member
 		topic.Visits = rich.Visits
+		if topic.Content == "" && rich.Content != "" {
+			topic.Content = rich.Content
+		}
 		if rich.Node.Title != "" {
 			topic.Node = rich.Node
 		}

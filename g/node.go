@@ -191,6 +191,126 @@ type GroupNode struct {
 	NodesTitle string
 }
 
+// PresetNodeOption represents a curated V2EX node selectable in the Settings Center.
+type PresetNodeOption struct {
+	Key   string
+	Title string
+}
+
+var PresetNodes = []PresetNodeOption{
+	{Key: "programmer", Title: "程序员"},
+	{Key: "qna", Title: "问与答"},
+	{Key: "create", Title: "分享创造"},
+	{Key: "share", Title: "分享发现"},
+	{Key: "jobs", Title: "酷工作"},
+	{Key: "career", Title: "职场话题"},
+	{Key: "go", Title: "Go 编程语言"},
+	{Key: "ai", Title: "人工智能"},
+	{Key: "openai", Title: "OpenAI"},
+	{Key: "python", Title: "Python"},
+	{Key: "linux", Title: "Linux"},
+	{Key: "cloud", Title: "云计算"},
+	{Key: "macos", Title: "macOS"},
+	{Key: "apple", Title: "Apple"},
+	{Key: "iphone", Title: "iPhone"},
+	{Key: "ideas", Title: "奇思妙想"},
+	{Key: "invest", Title: "投资"},
+	{Key: "crypto", Title: "加密货币"},
+	{Key: "solana", Title: "Solana"},
+	{Key: "hardware", Title: "硬件"},
+	{Key: "gamedev", Title: "游戏开发"},
+	{Key: "nodejs", Title: "Node.js"},
+	{Key: "rust", Title: "Rust"},
+	{Key: "bb", Title: "宽带症候群"},
+}
+
+var knownNodeTitles = map[string]string{
+	"programmer":  "程序员",
+	"qna":         "问与答",
+	"create":      "分享创造",
+	"share":       "分享发现",
+	"jobs":        "酷工作",
+	"cv":          "求职",
+	"career":      "职场话题",
+	"meet":        "创业组队",
+	"outsourcing": "外包",
+	"go":          "Go",
+	"golang":      "Go",
+	"ai":          "人工智能",
+	"openai":      "OpenAI",
+	"claude":      "Claude",
+	"python":      "Python",
+	"idev":        "iDev",
+	"android":     "Android",
+	"linux":       "Linux",
+	"nodejs":      "Node.js",
+	"cloud":       "云计算",
+	"bb":          "宽带症候群",
+	"design":      "设计",
+	"ideas":       "奇思妙想",
+	"idea":        "奇思妙想",
+	"crypto":      "加密货币",
+	"solana":      "Solana",
+	"games":       "游戏",
+	"gamedev":     "游戏开发",
+	"movie":       "电影",
+	"tv":          "剧集",
+	"music":       "音乐",
+	"travel":      "旅行",
+	"afterdark":   "天黑以后",
+	"macos":       "macOS",
+	"iphone":      "iPhone",
+	"ipad":        "iPad",
+	"macmini":     "Mac mini",
+	"mbp":         "MacBook Pro",
+	"imac":        "iMac",
+	"watch":       "WATCH",
+	"apple":       "Apple",
+	"all4all":     "二手交易",
+	"exchange":    "物物交换",
+	"free":        "免费赠送",
+	"dn":          "域名",
+	"tuan":        "团购",
+	"beijing":     "北京",
+	"shanghai":    "上海",
+	"shenzhen":    "深圳",
+	"guangzhou":   "广州",
+	"hangzhou":    "杭州",
+	"chengdu":     "成都",
+	"singapore":   "新加坡",
+	"nyc":         "纽约",
+	"la":          "洛杉矶",
+	"invest":      "投资",
+	"hardware":    "硬件",
+	"rust":        "Rust",
+	"vue":         "Vue.js",
+	"react":       "React",
+	"vxna":        "VXNA",
+	"rss":         "RSS",
+	"planet":      "Planet",
+	"blogger":     "Blogger",
+	"webmaster":   "站长",
+	"ml":          "机器学习",
+	"fit":         "健康",
+	"flood":       "水",
+	"flamewar":    "水深火热",
+	"pointless":   "无要点",
+	"feedback":    "反馈",
+	"v2ex":        "V2EX",
+}
+
+// NodeDisplayName resolves an English slug to a readable Chinese title when known.
+func NodeDisplayName(titleOrSlug string) string {
+	trimmed := strings.TrimSpace(titleOrSlug)
+	if trimmed == "" {
+		return "—"
+	}
+	if title, ok := knownNodeTitles[strings.ToLower(trimmed)]; ok {
+		return title
+	}
+	return trimmed
+}
+
 func (g *GroupNode) Title() string {
 
 	if g.Key != NodesMy {

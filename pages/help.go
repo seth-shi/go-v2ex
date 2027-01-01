@@ -6,9 +6,12 @@ import (
 	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
-	"github.com/seth-shi/go-v2ex/v2/g"
-	"github.com/seth-shi/go-v2ex/v2/styles"
+	"github.com/seth-shi/go-v2ex/v3/g"
+	"github.com/seth-shi/go-v2ex/v3/nav"
+	"github.com/seth-shi/go-v2ex/v3/styles"
 )
+
+var _ nav.TitledPage = helpPage{}
 
 type helpPage struct{}
 
@@ -18,6 +21,8 @@ type shortcut struct {
 }
 
 func newHelpPage() helpPage { return helpPage{} }
+
+func (m helpPage) WindowTitle() string { return "Go V2EX · 快捷键速查" }
 
 func (m helpPage) Init() tea.Cmd { return nil }
 
@@ -35,85 +40,125 @@ func (m helpPage) Update(tea.Msg) (tea.Model, tea.Cmd) { return m, nil }
 
 func (m helpPage) View() tea.View {
 	w, h := g.Window.GetSize()
-	panelWidth := min(max(w-4, 1), 92)
+	panelWidth := min(max(w-2, 34), 96)
+	innerWidth := max(panelWidth-6, 26)
 
 	navigation := []shortcut{
-		{"W/K/↑", "向上选择或滚动"},
-		{"S/J/↓", "向下选择或滚动"},
-		{"A/H/←", "上一页"},
-		{"D/L/→", "下一页"},
-		{"Tab", "切换节点"},
-		{"Enter", "打开主题 / 加载评论"},
+		{"↑↓ / J K", "列表选择与上下滚动"},
+		{"←→ / H L", "翻页 / 详情整页滚动"},
+		{"g / G", "跳至顶部 / 底部"},
+		{"n / Tab", "节点速选 / 切换分组"},
+		{"/", "列表过滤 / 页内搜索"},
+		{"Enter", "打开主题 / 更多评论"},
+		{"c / f", "跳至评论 / 只看楼主"},
 	}
 	actions := []shortcut{
-		{"Ctrl+R", "刷新 / 失败重试"},
-		{"v", "本地浏览历史"},
-		{"r", "解码图片 / Base64"},
-		{"F1", "在浏览器中打开"},
-		{"u", "检查并安装更新"},
-		{"=", "切换底栏显示模式"},
+		{"Ctrl+R", "刷新内容 / 失败重试"},
+		{"v / x", "浏览历史 / 删除记录"},
+		{"r", "解码图片与 Base64"},
+		{"F1", "浏览器打开当前页"},
+		{"u", "检查并安装新版本"},
+		{"=", "切换底部状态栏模式"},
 	}
 	global := []shortcut{
-		{"?", "打开 / 关闭帮助"},
-		{"， / `", "打开设置 / 返回"},
-		{"Space", "老板键"},
-		{"Q", "返回上一页"},
-		{"Esc", "退出程序"},
+		{"?", "打开或关闭帮助面板"},
+		{", / `", "设置令牌/节点/代理"},
+		{"Space", "老板键 / 设置页勾选"},
+		{"Ctrl+S", "保存设置并热生效"},
+		{"Q / Esc", "返回上页 / 首页退出"},
+		{"Ctrl+C", "任意位置立即退出"},
 	}
 
-	header := styles.Title.Render("快捷键") + "\n" + styles.Meta.Render("按键随当前页面生效")
+	header := joinEdges(
+		styles.Active.Bold(true).Render("◆ ")+styles.Title.Render("快捷键与操作指南"),
+		styles.Meta.Render("支持鼠标自由选中复制文本"),
+		innerWidth,
+	)
+
 	var groups string
-	if panelWidth < 60 {
+	if innerWidth < 68 || h < 25 {
 		compactItems := []shortcut{
 			{"↑↓/j/k", "选择或滚动"},
 			{"←→/h/l", "切换主题页"},
-			{"Tab", "切换节点"},
-			{"Enter", "打开 / 加载"},
+			{"n / Tab", "节点速选 / 切换"},
+			{"/", "过滤与页内搜索"},
+			{"Enter", "打开 / 加载评论"},
+			{"c / f", "跳评论 / 只看楼主"},
 			{"Ctrl+R", "刷新 / 失败重试"},
-			{"v", "本地浏览历史"},
-			{"r", "解码内容"},
-			{"F1", "浏览器打开"},
-			{"u", "检查更新"},
-			{"=", "切换底栏"},
+			{"v / x", "本地历史 / 删除"},
+			{"r / F1", "解码 / 浏览器打开"},
+			{"= / u", "切换底栏 / 更新"},
+			{", / `", "设置 (代理/令牌)"},
 			{"Space", "老板键"},
-			{"?", "帮助"},
-			{", / `", "设置 / 返回"},
-			{"Q", "返回"},
+			{"? / Q", "帮助 / 返回"},
 			{"Esc", "退出"},
 		}
-		groups = helpRows(compactItems, panelWidth-6)
+		if innerWidth >= 46 {
+			half := (len(compactItems) + 1) / 2
+			colW := (innerWidth - 2) / 2
+			groups = lipgloss.JoinHorizontal(lipgloss.Top,
+				helpRows(compactItems[:half], colW),
+				"  ",
+				helpRows(compactItems[half:], colW),
+			)
+		} else {
+			maxRows := max(h-8, 8)
+			if len(compactItems) > maxRows {
+				compactItems = compactItems[:maxRows]
+			}
+			groups = helpRows(compactItems, innerWidth)
+		}
 	} else {
 		gap := 2
-		columnWidth := (panelWidth - gap*2 - 6) / 3
+		columnWidth := (innerWidth - gap*2) / 3
 		groups = lipgloss.JoinHorizontal(lipgloss.Top,
-			helpSection("浏览", navigation, columnWidth),
+			helpSection("浏览与阅读", navigation, columnWidth),
 			strings.Repeat(" ", gap),
-			helpSection("操作", actions, columnWidth),
+			helpSection("页面操作", actions, columnWidth),
 			strings.Repeat(" ", gap),
-			helpSection("全局", global, columnWidth),
+			helpSection("全局控制", global, columnWidth),
 		)
 	}
 
-	note := styles.Meta.Render(ansi.Hardwrap("按 ? 或 Q 返回 · 请求超时时请检查终端代理", panelWidth-6, true))
-	content := lipgloss.JoinVertical(lipgloss.Left, header, "", groups, "", note)
+	note := styles.Meta.Render(ansi.TruncateWc("按 ? / Q / Esc 返回 · 网络超时请按 , 在设置页配置代理", innerWidth, "…"))
+	var content string
+	if h < 25 {
+		content = lipgloss.JoinVertical(lipgloss.Left, header, groups, note)
+	} else {
+		content = lipgloss.JoinVertical(lipgloss.Left, header, styles.Divider.Render(strings.Repeat("─", innerWidth)), groups, styles.Divider.Render(strings.Repeat("─", innerWidth)), note)
+	}
+
+	if w < 44 || h < 24 {
+		plain := lipgloss.NewStyle().Width(min(max(w-2, 1), panelWidth)).Render(content)
+		return tea.NewView(fitPage(lipgloss.Place(max(w, 1), max(h, 1), lipgloss.Center, lipgloss.Center, plain), max(w, 1), max(h, 1)))
+	}
+
 	panel := lipgloss.NewStyle().
-		Border(lipgloss.RoundedBorder()).BorderForeground(styles.Theme.Subtle).
-		Padding(0, 2).Width(max(panelWidth-6, 1)).
+		Border(lipgloss.RoundedBorder()).
+		BorderForeground(styles.Theme.Subtle).
+		Padding(0, 2).
+		Width(panelWidth).
 		Render(content)
-	return tea.NewView(lipgloss.Place(max(w, 1), max(h, 1), lipgloss.Center, lipgloss.Center, panel))
+	return tea.NewView(fitPage(lipgloss.Place(max(w, 1), max(h, 1), lipgloss.Center, lipgloss.Center, panel), max(w, 1), max(h, 1)))
 }
 
 func helpSection(title string, items []shortcut, width int) string {
-	return styles.Title.Render(title) + "\n\n" + helpRows(items, width)
+	return styles.PillMuted.Render(title) + "\n\n" + helpRows(items, width)
 }
 
 func helpRows(items []shortcut, width int) string {
 	var rows strings.Builder
 	for i, item := range items {
-		keyWidth := min(max(width/3, 6), 8)
-		key := lipgloss.NewStyle().Foreground(styles.Theme.Accent).Background(styles.Theme.AccentDim).Bold(true).Align(lipgloss.Center).Width(keyWidth).Render(item.key)
-		desc := ansi.TruncateWc(item.desc, max(width-keyWidth-2, 4), "…")
-		rows.WriteString(key + " " + styles.Meta.Render(desc))
+		keyWidth := min(max(width/3, 7), 9)
+		keyBadge := lipgloss.NewStyle().
+			Foreground(styles.Theme.Accent).
+			Background(styles.Theme.AccentDim).
+			Bold(true).
+			Align(lipgloss.Center).
+			Width(keyWidth).
+			Render(ansi.TruncateWc(item.key, keyWidth, ""))
+		desc := ansi.TruncateWc(item.desc, max(width-keyWidth-1, 4), "…")
+		rows.WriteString(keyBadge + " " + styles.Meta.Render(desc))
 		if i < len(items)-1 {
 			rows.WriteString("\n")
 		}
