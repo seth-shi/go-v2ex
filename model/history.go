@@ -146,6 +146,47 @@ func (s *HistoryStore) Record(entry HistoryEntry) error {
 	return nil
 }
 
+// Delete removes a single topic from history and persists the updated list.
+func (s *HistoryStore) Delete(topicID int64) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if !s.loaded {
+		if err := s.loadLocked(); err != nil {
+			return err
+		}
+	}
+	filtered := make([]HistoryEntry, 0, len(s.entries))
+	removed := false
+	for _, entry := range s.entries {
+		if entry.TopicID == topicID {
+			removed = true
+			continue
+		}
+		filtered = append(filtered, entry)
+	}
+	if !removed {
+		return nil
+	}
+	if err := s.writeLocked(filtered); err != nil {
+		return err
+	}
+	s.entries = filtered
+	return nil
+}
+
+// Clear removes all browsing history entries atomically.
+func (s *HistoryStore) Clear() error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	empty := make([]HistoryEntry, 0)
+	if err := s.writeLocked(empty); err != nil {
+		return err
+	}
+	s.entries = nil
+	s.loaded = true
+	return nil
+}
+
 func (s *HistoryStore) writeLocked(entries []HistoryEntry) error {
 	data, err := json.MarshalIndent(entries, "", "  ")
 	if err != nil {

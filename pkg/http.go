@@ -3,6 +3,7 @@ package pkg
 import (
 	"log/slog"
 	"net/http"
+	"strings"
 	"time"
 
 	"github.com/seth-shi/go-v2ex/v2/model"
@@ -13,9 +14,12 @@ type ClientOption func(*resty.Client, *model.FileConfig)
 
 func NewHTTPClient(conf *model.FileConfig, options ...ClientOption) *resty.Client {
 	client := resty.New()
-	client.SetTimeout(time.Second * time.Duration(conf.Timeout))
+	client.SetTimeout(time.Second * time.Duration(conf.EffectiveTimeout()))
 	client.SetRedirectPolicy(resty.NoRedirectPolicy())
 	client.SetLogger(RestyLogger())
+	if proxyURL := strings.TrimSpace(conf.Proxy); proxyURL != "" {
+		client.SetProxy(proxyURL)
+	}
 
 	// 应用所有配置选项
 	for _, opt := range options {

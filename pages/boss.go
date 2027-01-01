@@ -31,12 +31,15 @@ var (
 	packages      = getPackages()
 	progressModel = progress.New(
 		progress.WithColors(lipgloss.Color("#636e72"), lipgloss.Color("#2980b9")),
+		progress.WithoutPercentage(),
 	)
-	_ nav.PageLife = bossPage{}
+	_ nav.PageLife   = bossPage{}
+	_ nav.TitledPage = bossPage{}
 )
 
 type bossPage struct {
 	spinner spinner.Model
+	scene   int // 0 = Dependency Installer, 1 = Go Test & Lint Runner
 }
 
 func newBossPage() bossPage {
@@ -45,14 +48,19 @@ func newBossPage() bossPage {
 	}
 }
 
+func (m bossPage) WindowTitle() string {
+	if m.scene == 1 {
+		return "go test -race ./... — go1.26.0"
+	}
+	return "go mod download — go1.26.0"
+}
+
 func (m bossPage) Init() tea.Cmd {
 	return m.spinner.Tick
 }
 
 func (m bossPage) OnEntering() (tea.Model, tea.Cmd) {
-	var (
-		w, _ = g.Window.GetSize()
-	)
+	w, _ := g.Window.GetSize()
 	progressModel.SetWidth(max(w/2, 20))
 	g.Session.HideFooter.Store(true)
 	return m, commands.Post(messages.BossStartInstallPkgMsg{})
@@ -65,19 +73,22 @@ func (m bossPage) OnLeaving() (tea.Model, tea.Cmd) {
 
 func (m bossPage) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 
-	switch msg.(type) {
+	switch msg := msg.(type) {
 	case tea.WindowSizeMsg:
 		w, _ := g.Window.GetSize()
 		progressModel.SetWidth(max(min(w-12, 60), 10))
 		return m, nil
+	case tea.KeyPressMsg:
+		if msg.String() == "tab" {
+			m.scene = (m.scene + 1) % 2
+			return m, nil
+		}
 	case messages.BossStartInstallPkgMsg:
-		// 随机安装一个
-		for name, _ := range packages {
+		for name := range packages {
 			return m.downloadAndInstall(name)
 		}
 		return m, nil
 	case messages.BossEndInstallPkgMsg:
-		// 任务完成, 标记一下
 		p := progressModel.Percent()
 		if p > 0.99 {
 			return m, tea.Batch(
@@ -85,8 +96,6 @@ func (m bossPage) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				commands.Post(messages.BossStartInstallPkgMsg{}),
 			)
 		}
-
-		// 把 remain 里的删除一下
 		return m, tea.Batch(
 			progressModel.SetPercent(p+float64(1)/float64(len(packages))),
 			commands.Post(messages.BossStartInstallPkgMsg{}),
@@ -104,44 +113,75 @@ func (m bossPage) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 }
 
 func (m bossPage) View() tea.View {
-
 	var (
 		content strings.Builder
 		w, h    = g.Window.GetSize()
 		checked = lipgloss.NewStyle().Foreground(styles.Theme.Success).Render("✓")
 	)
-	panelWidth := min(max(w-6, 34), 76)
-	progressModel.SetWidth(max(min(panelWidth-4, 60), 10))
-	visibleJobs := max(min(h-12, 8), 3)
+	panelWidth := min(max(w-4, 34), 76)
+	innerWidth := max(panelWidth-6, 24)
+	barWidth := max(min(innerWidth-7, 58), 10)
+	progressModel.SetWidth(barWidth)
+	visibleJobs := max(min(h-13, 8), 2)
 	start := max(len(runningJobs)-visibleJobs, 0)
 
-	header := styles.Title.Render("依赖安装程序") + "\n" + styles.Meta.Render("正在同步项目所需的软件包")
+	titleText := "依赖安装程序"
+	subText := "正在同步项目所需的软件包"
+	sectionLabel := "最近任务"
+	actionVerb := "fetching "
+	doneVerb := "verified "
+	if m.scene == 1 {
+		titleText = "自动化测试与静态检查 (CI Runner)"
+		subText = "正在执行包级竞态检测与覆盖率验证"
+		sectionLabel = "执行日志"
+		actionVerb = "RUN   "
+		doneVerb = "PASS  "
+	}
+
+	header := joinEdges(styles.Title.Render(titleText), styles.Meta.Render("go1.26.0"), innerWidth) + "\n" + styles.Meta.Render(ansi.TruncateWc(subText, innerWidth, "…"))
 	current := "准备任务…"
 	if len(runningJobs) > 0 {
-		current = ansi.TruncateWc(runningJobs[len(runningJobs)-1], panelWidth-8, "…")
+		current = ansi.TruncateWc(actionVerb+runningJobs[len(runningJobs)-1], max(innerWidth-6, 10), "…")
 	}
-	status := lipgloss.NewStyle().Background(styles.Theme.AccentDim).Padding(0, 1).Render(m.spinner.View() + "  " + current)
+	status := lipgloss.NewStyle().
+		Background(styles.Theme.AccentDim).
+		Padding(0, 1).
+		Width(innerWidth).
+		Render(m.spinner.View() + "  " + current)
 
 	for i, name := range runningJobs[start:] {
 		actualIndex := start + i
 		prefix := checked
+		label := doneVerb + name
 		if actualIndex == len(runningJobs)-1 {
 			prefix = m.spinner.View()
+			label = actionVerb + name
 		}
-		content.WriteString(fmt.Sprintf("%s  %s", prefix, styles.Meta.Render(ansi.TruncateWc(name, panelWidth-8, "…"))))
-		content.WriteString("\n")
+		content.WriteString(fmt.Sprintf("%s  %s", prefix, styles.Meta.Render(ansi.TruncateWc(label, max(innerWidth-4, 8), "…"))))
+		if i < len(runningJobs[start:])-1 {
+			content.WriteString("\n")
+		}
 	}
 	if len(runningJobs) == 0 {
-		content.WriteString(styles.Meta.Render("等待安装队列"))
+		content.WriteString(styles.Meta.Render("等待任务队列…"))
 	}
 	percent := fmt.Sprintf("%3.0f%%", progressModel.Percent()*100)
 	progressLine := lipgloss.JoinHorizontal(lipgloss.Center, progressModel.View(), "  ", styles.Meta.Render(percent))
 	body := lipgloss.JoinVertical(lipgloss.Left,
 		header, "", status, "", progressLine, "",
-		styles.Meta.Bold(true).Render("最近任务"), "", strings.TrimSpace(content.String()),
+		styles.Meta.Bold(true).Render(sectionLabel), strings.TrimSpace(content.String()),
 	)
-	panel := lipgloss.NewStyle().Border(lipgloss.RoundedBorder()).BorderForeground(styles.Theme.Subtle).Padding(1, 2).Width(panelWidth).Render(body)
-	return tea.NewView(lipgloss.Place(max(w, 1), max(h, 1), lipgloss.Center, lipgloss.Center, panel))
+	vPad := 1
+	if h < 26 {
+		vPad = 0
+	}
+	panel := lipgloss.NewStyle().
+		Border(lipgloss.RoundedBorder()).
+		BorderForeground(styles.Theme.Subtle).
+		Padding(vPad, 2).
+		Width(panelWidth).
+		Render(body)
+	return tea.NewView(fitPage(lipgloss.Place(max(w, 1), max(h, 1), lipgloss.Center, lipgloss.Center, panel), max(w, 1), max(h, 1)))
 }
 
 func (m bossPage) downloadAndInstall(pkg string) (tea.Model, tea.Cmd) {
@@ -152,11 +192,8 @@ func (m bossPage) downloadAndInstall(pkg string) (tea.Model, tea.Cmd) {
 		runningJobs = runningJobs[1:]
 	}
 
-	// 基础延迟时间（毫秒）
 	baseDelay := 1000.0
-	// 根据count值计算延迟倍数
 	slowFactor := math.Pow(1.0515, float64(count))
-	// 计算最终延迟时间（加入随机因素）
 	delay := time.Duration(baseDelay*slowFactor) * time.Millisecond
 	return m, tea.Tick(
 		delay, func(t time.Time) tea.Msg {

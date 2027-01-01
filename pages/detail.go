@@ -6,9 +6,14 @@ import (
 	"fmt"
 	"math"
 	"path"
+	"regexp"
 	"strings"
 
 	"charm.land/bubbles/v2/key"
+	"charm.land/bubbles/v2/textinput"
+	"charm.land/bubbles/v2/viewport"
+	tea "charm.land/bubbletea/v2"
+	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
 	"github.com/pkg/browser"
 	"github.com/samber/lo"
@@ -16,48 +21,69 @@ import (
 	"github.com/seth-shi/go-v2ex/v2/commands"
 	"github.com/seth-shi/go-v2ex/v2/consts"
 	"github.com/seth-shi/go-v2ex/v2/g"
+	"github.com/seth-shi/go-v2ex/v2/messages"
+	"github.com/seth-shi/go-v2ex/v2/model"
 	"github.com/seth-shi/go-v2ex/v2/nav"
 	"github.com/seth-shi/go-v2ex/v2/pkg"
 	"github.com/seth-shi/go-v2ex/v2/response"
 	"github.com/seth-shi/go-v2ex/v2/styles"
-
-	"charm.land/bubbles/v2/viewport"
-	tea "charm.land/bubbletea/v2"
-	"charm.land/lipgloss/v2"
-	"github.com/seth-shi/go-v2ex/v2/messages"
-	"github.com/seth-shi/go-v2ex/v2/model"
 )
 
 var (
-	_ nav.PageLife = detailPage{}
+	_ nav.PageLife          = detailPage{}
+	_ nav.InputCapturer     = detailPage{}
+	_ nav.EscapeInterceptor = detailPage{}
+	_ nav.TitledPage        = detailPage{}
+
+	replyMentionPattern = regexp.MustCompile(`@[A-Za-z0-9_]+`)
+	replyFloorPattern   = regexp.MustCompile(`#\d+\b`)
 )
 
 type detailPage struct {
-	id               int64
-	viewport         viewport.Model
-	decodeMap        map[string]string
-	requestID        uint64
-	replyRequestID   uint64
-	loading          bool
-	replyLoading     bool
-	loadErr          error
-	replyErr         error
-	pendingReplyPage int
-	replacingReplies bool
+	id                int64
+	viewport          viewport.Model
+	decodeMap         map[string]string
+	requestID         uint64
+	replyRequestID    uint64
+	loading           bool
+	replyLoading      bool
+	loadErr           error
+	replyErr          error
+	pendingReplyPage  int
+	replacingReplies  bool
+	opOnly            bool
+	commentsStartLine int
+
+	searching   bool
+	searchInput textinput.Model
+	searchQuery string
+	matchCount  int
 
 	replyPageInfo response.V2PageResponse
 	contentDetail response.V2DetailResult
 	contentReply  []response.V2ReplyResult
 }
 
+func (m detailPage) WindowTitle() string {
+	if t := cleanLine(m.contentDetail.Title); t != "" {
+		return "Go V2EX · " + ansi.TruncateWc(t, 36, "…")
+	}
+	return fmt.Sprintf("Go V2EX · 主题 #%d", m.id)
+}
+
+func (m detailPage) CapturesInput() bool {
+	return m.searching
+}
+
+func (m detailPage) InterceptEscape() bool {
+	return m.searching || m.searchQuery != ""
+}
+
 func (m detailPage) OnEntering() (tea.Model, tea.Cmd) {
-	// 获取内容 + 第一页的评论
-	var (
-		w, h = pageSize()
-	)
+	w, h := pageSize()
 	m.viewport.SetWidth(w)
 	m.viewport.SetHeight(max(h-lipgloss.Height(m.headerView())-1, 1))
-	// 重新修改键盘映射
+	m.viewport.MouseWheelEnabled = true
 	m.viewport.KeyMap.Up = consts.AppKeyMap.Up
 	m.viewport.KeyMap.Down = consts.AppKeyMap.Down
 	m.viewport.KeyMap.Left = consts.AppKeyMap.Left
@@ -87,17 +113,87 @@ func (m detailPage) AcceptsMessage(msg tea.Msg) bool {
 }
 
 func newDetailPage(id int64) detailPage {
+	vp := viewport.New(viewport.WithWidth(40), viewport.WithHeight(40))
+	vp.MouseWheelEnabled = true
+	vp.HighlightStyle = lipgloss.NewStyle().
+		Foreground(styles.Theme.OnAccent).
+		Background(styles.Theme.Warning)
+	vp.SelectedHighlightStyle = lipgloss.NewStyle().
+		Foreground(styles.Theme.OnAccent).
+		Background(styles.Theme.Accent).
+		Bold(true)
 	return detailPage{
-		id:        id,
-		decodeMap: make(map[string]string),
-		viewport:  viewport.New(viewport.WithWidth(40), viewport.WithHeight(40)),
-		requestID: nextRequestID(),
-		loading:   true,
+		id:          id,
+		decodeMap:   make(map[string]string),
+		viewport:    vp,
+		requestID:   nextRequestID(),
+		loading:     true,
+		searchInput: newFilterTextInput("页内搜索 (Enter 确认 · n/N 跳转)…"),
 	}
 }
 
 func (m detailPage) Init() tea.Cmd {
 	return api.V2ex.GetDetail(context.Background(), m.id, m.requestID)
+}
+
+func (m *detailPage) applySearchHighlights(jumpToFirst bool) {
+	q := strings.TrimSpace(m.searchQuery)
+	if q == "" {
+		m.matchCount = 0
+		m.viewport.ClearHighlights()
+		return
+	}
+	re, err := regexp.Compile("(?i)" + regexp.QuoteMeta(q))
+	if err != nil {
+		m.matchCount = 0
+		m.viewport.ClearHighlights()
+		return
+	}
+	raw := m.viewport.GetContent()
+	// Match only outside ANSI escape sequences so we never highlight inside SGR codes.
+	matches := findPlainTextMatches(raw, re)
+	m.matchCount = len(matches)
+	if len(matches) == 0 {
+		m.viewport.ClearHighlights()
+		return
+	}
+	offset := m.viewport.YOffset()
+	m.viewport.SetHighlights(matches)
+	if !jumpToFirst {
+		m.viewport.SetYOffset(offset)
+	}
+}
+
+var ansiSequencePattern = regexp.MustCompile(`\x1b(?:\[[0-9;:?]*[a-zA-Z]|\][^\x07\x1b]*(?:\x07|\x1b\\))`)
+
+func findPlainTextMatches(raw string, re *regexp.Regexp) [][]int {
+	ansiSpans := ansiSequencePattern.FindAllStringIndex(raw, -1)
+	var clean strings.Builder
+	cleanToRaw := make([]int, 0, len(raw)+1)
+	spanIdx := 0
+	for i := 0; i < len(raw); {
+		if spanIdx < len(ansiSpans) && i == ansiSpans[spanIdx][0] {
+			i = ansiSpans[spanIdx][1]
+			spanIdx++
+			continue
+		}
+		cleanToRaw = append(cleanToRaw, i)
+		clean.WriteByte(raw[i])
+		i++
+	}
+	cleanToRaw = append(cleanToRaw, len(raw))
+
+	plainMatches := re.FindAllStringIndex(clean.String(), -1)
+	if len(plainMatches) == 0 {
+		return nil
+	}
+	result := make([][]int, 0, len(plainMatches))
+	for _, m := range plainMatches {
+		if m[0] < len(cleanToRaw) && m[1] < len(cleanToRaw) && cleanToRaw[m[0]] < cleanToRaw[m[1]] {
+			result = append(result, []int{cleanToRaw[m[0]], cleanToRaw[m[1]]})
+		}
+	}
+	return result
 }
 
 func (m detailPage) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
@@ -138,7 +234,7 @@ func (m detailPage) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.refreshContent()
 		detail := m.contentDetail
 		cmds = append(cmds, func() tea.Msg {
-			err := g.History.Record(model.HistoryEntry{TopicID: detail.Id, Title: cleanLine(detail.Title), Node: cleanLine(detail.Node.Title), Author: cleanLine(detail.Member.Username), URL: detail.Url})
+			err := g.History.Record(model.HistoryEntry{TopicID: detail.Id, Title: cleanLine(detail.Title), Node: cleanLine(g.NodeDisplayName(firstNonEmpty(detail.Node.Title, detail.Node.Name))), Author: cleanLine(detail.Member.Username), URL: detail.Url})
 			return historyUpdated{Err: err}
 		}, m.statusCommand())
 	case messages.GetReplyResponse:
@@ -176,7 +272,78 @@ func (m detailPage) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.decodeMap = lo.Assign(m.decodeMap, msg.Result)
 		m.refreshContent()
 	case tea.KeyPressMsg:
+		if m.searching {
+			switch msg.String() {
+			case "esc":
+				m.searching = false
+				m.searchQuery = ""
+				m.searchInput.SetValue("")
+				m.searchInput.Blur()
+				m.applySearchHighlights(false)
+				return m, nil
+			case "enter":
+				m.searching = false
+				m.searchInput.Blur()
+				m.applySearchHighlights(true)
+				return m, nil
+			}
+			var tiCmd tea.Cmd
+			m.searchInput.SetStyles(newInputStyles())
+			m.searchInput, tiCmd = m.searchInput.Update(msg)
+			m.searchQuery = m.searchInput.Value()
+			m.applySearchHighlights(true)
+			return m, tiCmd
+		}
+
+		if msg.String() == "esc" && m.searchQuery != "" {
+			m.searchQuery = ""
+			m.searchInput.SetValue("")
+			m.applySearchHighlights(false)
+			return m, nil
+		}
+
 		switch {
+		case msg.String() == "/":
+			if m.contentDetail.Id == 0 {
+				return m, nil
+			}
+			m.searching = true
+			m.searchInput.SetStyles(newInputStyles())
+			return m, m.searchInput.Focus()
+		case msg.String() == "n" && m.searchQuery != "":
+			m.viewport.HighlightNext()
+			return m, nil
+		case msg.String() == "N" && m.searchQuery != "":
+			m.viewport.HighlightPrevious()
+			return m, nil
+		case msg.String() == "c":
+			if m.contentDetail.Id > 0 && m.commentsStartLine > 0 {
+				target := max(m.commentsStartLine-1, 0)
+				if m.viewport.YOffset() < target && !m.viewport.AtBottom() {
+					m.viewport.SetYOffset(target)
+				} else {
+					m.viewport.GotoTop()
+				}
+			}
+			return m, nil
+		case msg.String() == "g" || msg.String() == "home":
+			m.viewport.GotoTop()
+			return m, nil
+		case msg.String() == "G" || msg.String() == "end":
+			m.viewport.GotoBottom()
+			return m, nil
+		case msg.String() == "o" && m.contentDetail.Id > 0 && !key.Matches(msg, consts.AppKeyMap.KeyE):
+			// Note: 'o' is bound in AppKeyMap.KeyE ("e", "enter", "o"), so we use 'f' or 'O' for OP-only filter!
+		case msg.String() == "O" || msg.String() == "f":
+			if m.contentDetail.Id > 0 {
+				m.opOnly = !m.opOnly
+				m.refreshContent()
+				modeMsg := "已开启：只看楼主回复"
+				if !m.opOnly {
+					modeMsg = "已恢复：显示全部评论"
+				}
+				return m, commands.AlertInfo(modeMsg)
+			}
 		case key.Matches(msg, consts.AppKeyMap.Refresh):
 			if m.loading {
 				return m, nil
@@ -254,12 +421,26 @@ func (m detailPage) headerView() string {
 	if m.loadErr != nil {
 		labelText = "Ctrl+R 重试"
 	}
-	label := styles.Meta.Render(labelText)
-	crumb := cleanLine(m.contentDetail.Node.Title)
+
+	var rightLabel string
+	switch {
+	case m.searching:
+		m.searchInput.SetWidth(min(max(w/3, 12), 24))
+		rightLabel = styles.Key.Render("🔎 ") + m.searchInput.View()
+	case m.searchQuery != "":
+		rightLabel = styles.PillActive.Render(fmt.Sprintf("🔎 %d处 (n/N·Esc)", m.matchCount)) + " " + styles.Meta.Render(labelText)
+	case m.opOnly:
+		rightLabel = styles.PillActive.Render("只看楼主") + " " + styles.Meta.Render(labelText)
+	default:
+		rightLabel = styles.Meta.Render(labelText)
+	}
+
+	nodeTitle := g.NodeDisplayName(firstNonEmpty(m.contentDetail.Node.Title, m.contentDetail.Node.Name))
+	crumb := cleanLine(nodeTitle)
 	if m.contentDetail.Title != "" {
 		crumb += "  /  " + cleanLine(m.contentDetail.Title)
 	}
-	top := joinEdges(styles.Title.Render(crumb), label, w)
+	top := joinEdges(styles.Title.Render(crumb), rightLabel, w)
 	trackWidth := w
 	filled := min(trackWidth, max(0, int(math.Round(float64(trackWidth)*p/100))))
 	track := styles.Active.Render(strings.Repeat("━", filled)) + styles.Divider.Render(strings.Repeat("─", trackWidth-filled))
@@ -273,15 +454,24 @@ func (m *detailPage) startReply(page int) tea.Cmd {
 	m.replyRequestID = nextRequestID()
 	return api.V2ex.GetReply(context.Background(), m.id, m.pendingReplyPage, m.replyRequestID)
 }
+
 func (m *detailPage) refreshContent() {
 	offset := m.viewport.YOffset()
-	m.viewport.SetContent(m.buildContent())
+	built, commentsLine := m.buildContentWithMetrics()
+	m.commentsStartLine = commentsLine
+	m.viewport.SetContent(built)
 	m.viewport.SetYOffset(offset)
+	if m.searchQuery != "" {
+		m.applySearchHighlights(false)
+	}
 }
+
 func (m detailPage) statusCommand() tea.Cmd {
 	return commands.Post(messages.ShowStatusBarTextRequest{Page: "detailPage", FirstText: m.replyPageInfo.ToString("0 评论")})
 }
+
 func readingWidth(width int) int { return min(max(width-4, 1), 88) }
+
 func appendUniqueReplies(existing, incoming []response.V2ReplyResult) []response.V2ReplyResult {
 	seen := make(map[int]bool)
 	for _, r := range existing {
@@ -300,7 +490,13 @@ func appendUniqueReplies(existing, incoming []response.V2ReplyResult) []response
 	}
 	return existing
 }
+
 func (m detailPage) buildContent() string {
+	text, _ := m.buildContentWithMetrics()
+	return text
+}
+
+func (m detailPage) buildContentWithMetrics() (string, int) {
 	var (
 		terminalWidth, _ = g.Window.GetSize()
 		w                = readingWidth(terminalWidth)
@@ -316,12 +512,11 @@ func (m detailPage) buildContent() string {
 		if len(decodeItems) == 0 {
 			return t
 		}
-
 		return strings.NewReplacer(decodeItems...).Replace(t)
 	}
 
-	// Topic header.
-	content.WriteString(styles.Active.Bold(true).Render(m.contentDetail.Node.Title))
+	nodeTitle := g.NodeDisplayName(firstNonEmpty(m.contentDetail.Node.Title, m.contentDetail.Node.Name))
+	content.WriteString(styles.PillActive.Render(nodeTitle))
 	content.WriteString("\n\n")
 	content.WriteString(styles.Title.Width(w).Render(m.contentDetail.Title))
 	content.WriteString("\n")
@@ -331,7 +526,11 @@ func (m detailPage) buildContent() string {
 	content.WriteString("\n\n")
 	content.WriteString(styles.Divider.Render(strings.Repeat("─", w)))
 	content.WriteString("\n\n")
-	content.WriteString(strings.TrimSpace(decodeFn(m.contentDetail.GetContent(w))))
+	bodyText := strings.TrimSpace(decodeFn(m.contentDetail.GetContent(w)))
+	if bodyText == "" {
+		bodyText = styles.Meta.Render("（本主题无正文内容）")
+	}
+	content.WriteString(bodyText)
 	content.WriteString("\n\n")
 
 	// Supplements are visually separated from the original post.
@@ -351,25 +550,58 @@ func (m detailPage) buildContent() string {
 
 	content.WriteString(styles.Divider.Render(strings.Repeat("─", w)))
 	content.WriteString("\n\n")
+
+	commentsLine := strings.Count(content.String(), "\n")
+
 	loadedText := ""
 	if len(m.contentReply) > 0 {
 		loadedText = fmt.Sprintf("  已加载 %d", len(m.contentReply))
 	}
-	content.WriteString(styles.Title.Render(fmt.Sprintf("%d 条回复", m.contentDetail.Replies)) + styles.Meta.Render(loadedText))
+	filterHint := styles.Meta.Render("c 顶部/评论 · f 只看楼主 · / 搜索")
+	if m.opOnly {
+		filterHint = styles.PillActive.Render("只看楼主 (f 恢复)")
+	}
+	commentHeading := joinEdges(
+		styles.Title.Render(fmt.Sprintf("%d 条回复", m.contentDetail.Replies))+styles.Meta.Render(loadedText),
+		filterHint,
+		w,
+	)
+	content.WriteString(commentHeading)
 	content.WriteString("\n\n")
 
-	// Replies use a light separator instead of nested boxes.
-	var replyContent strings.Builder
+	type numberedReply struct {
+		floor int
+		reply response.V2ReplyResult
+	}
+	var visibleReplies []numberedReply
 	for i, r := range m.contentReply {
-		opText := lo.If(r.Member.Id == m.contentDetail.Member.Id, " "+styles.MemberOp()).Else("")
-		left := styles.Active.Bold(true).Render(fmt.Sprintf("#%d", i+1)) + "  " + styles.Title.Render(r.Member.GetUserNameLabel(me.Id)) + opText
+		isOP := (m.contentDetail.Member.Id > 0 && r.Member.Id == m.contentDetail.Member.Id) ||
+			(m.contentDetail.Member.Username != "" && r.Member.Username == m.contentDetail.Member.Username)
+		if m.opOnly && !isOP {
+			continue
+		}
+		visibleReplies = append(visibleReplies, numberedReply{floor: i + 1, reply: r})
+	}
+
+	var replyContent strings.Builder
+	if m.opOnly && len(m.contentReply) > 0 && len(visibleReplies) == 0 {
+		replyContent.WriteString(styles.Meta.Render("已加载的评论中暂无楼主回复（按 f 显示全部评论，或按 Enter 加载下一页）"))
+	}
+	for idx, item := range visibleReplies {
+		r := item.reply
+		isOP := (m.contentDetail.Member.Id > 0 && r.Member.Id == m.contentDetail.Member.Id) ||
+			(m.contentDetail.Member.Username != "" && r.Member.Username == m.contentDetail.Member.Username)
+		opText := lo.If(isOP, " "+styles.MemberOp()).Else("")
+		left := styles.Active.Bold(true).Render(fmt.Sprintf("#%d", item.floor)) + "  " + styles.Title.Render(r.Member.GetUserNameLabel(me.Id)) + opText
 		timeText := relativeTime(r.Created)
 		left = ansi.TruncateWc(left, max(w-lipgloss.Width(timeText)-2, 8), "…")
 		gap := max(w-lipgloss.Width(left)-lipgloss.Width(timeText), 1)
 		replyContent.WriteString(left + strings.Repeat(" ", gap) + styles.Meta.Render(timeText))
 		replyContent.WriteString("\n")
-		replyContent.WriteString(strings.TrimSpace(decodeFn(r.GetContent(w))))
-		if i < len(m.contentReply)-1 {
+		renderedReply := strings.TrimSpace(decodeFn(r.GetContent(w)))
+		renderedReply = highlightReplyReferences(renderedReply)
+		replyContent.WriteString(renderedReply)
+		if idx < len(visibleReplies)-1 {
 			replyContent.WriteString("\n\n")
 			replyContent.WriteString(styles.Divider.Render(strings.Repeat("─", w)))
 			replyContent.WriteString("\n\n")
@@ -380,7 +612,28 @@ func (m detailPage) buildContent() string {
 	content.WriteString(m.replyStatus(w))
 
 	column := lipgloss.NewStyle().Width(w).Render(content.String())
-	return lipgloss.PlaceHorizontal(max(terminalWidth, 1), lipgloss.Center, column)
+	return lipgloss.PlaceHorizontal(max(terminalWidth, 1), lipgloss.Center, column), commentsLine
+}
+
+func highlightReplyReferences(text string) string {
+	mentionStyle := lipgloss.NewStyle().Foreground(styles.Theme.Accent).Bold(true)
+	floorStyle := lipgloss.NewStyle().Foreground(styles.Theme.Warning).Bold(true)
+	text = replyMentionPattern.ReplaceAllStringFunc(text, func(m string) string {
+		return mentionStyle.Render(m)
+	})
+	text = replyFloorPattern.ReplaceAllStringFunc(text, func(f string) string {
+		return floorStyle.Render(f)
+	})
+	return text
+}
+
+func firstNonEmpty(values ...string) string {
+	for _, v := range values {
+		if strings.TrimSpace(v) != "" {
+			return v
+		}
+	}
+	return ""
 }
 
 func (m detailPage) replyStatus(width int) string {
@@ -403,14 +656,13 @@ func (m detailPage) replyStatus(width int) string {
 		Foreground(styles.Theme.Muted).
 		Background(styles.Theme.Surface).
 		Align(lipgloss.Center).
-		Width(max(width-2, 1)).
+		Width(max(width, 1)).
 		Padding(0, 1).
 		Render(text)
 }
 
 func (m detailPage) decodeContent() (tea.Model, tea.Cmd) {
 
-	// 两种方式接码
 	cmd := commands.
 		LoadingDecodeContent.
 		Run(
@@ -435,7 +687,6 @@ func (m detailPage) decodeContent() (tea.Model, tea.Cmd) {
 				)
 
 				for k, v := range pkg.DownloadImageURL(diffUrl, width) {
-					// 图片显示的格式: xxx => 换行: 替换#1 换行 图片
 					index := path.Base(k)
 					var imageData strings.Builder
 					imageData.WriteString(tagStyle.Render(fmt.Sprintf("图片解码 #%s", index)))

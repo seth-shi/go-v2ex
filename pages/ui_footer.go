@@ -80,11 +80,13 @@ func (m FooterComponents) Update(msg tea.Msg) (FooterComponents, tea.Cmd) {
 	case messages.ProxyShowToastRequest:
 		cmds = append(cmds, commands.AlertInfo(msg.Text))
 	case tea.KeyPressMsg:
-		switch {
-		case key.Matches(msg, consts.AppKeyMap.UpgradeApp):
-			cmds = append(cmds, commands.UpgradeApp(m.appVersion))
-		case key.Matches(msg, consts.AppKeyMap.SwitchShowMode):
-			cmds = append(cmds, m.onSwitchShowMode())
+		if !isPageCapturingInput() {
+			switch {
+			case key.Matches(msg, consts.AppKeyMap.UpgradeApp):
+				cmds = append(cmds, commands.UpgradeApp(m.appVersion))
+			case key.Matches(msg, consts.AppKeyMap.SwitchShowMode):
+				cmds = append(cmds, m.onSwitchShowMode())
+			}
 		}
 	case messages.UpgradeStateMessage:
 		m.firstText = msg.State.Text()
@@ -132,25 +134,53 @@ func (m FooterComponents) View() string {
 	} else {
 		name = ref.Name()
 	}
+	badge := lipgloss.NewStyle().
+		Foreground(styles.Theme.OnAccent).
+		Background(styles.Theme.Accent).
+		Bold(true).
+		Padding(0, 1).
+		Render(pageLabel(name))
+	if w < 52 {
+		badge = ""
+	}
+	badgeWidth := lipgloss.Width(badge)
+	if badgeWidth > 0 {
+		badgeWidth++ // trailing space
+	}
+
 	left := m.firstText
 	if loading := m.GetSecondColumnContent(); lipgloss.Width(loading) > 0 {
 		left = loading
 	}
-	if left == "" {
+	if left == "" && badge == "" {
 		left = pageLabel(name)
 	}
 
-	if conf.ShowLimit() && w >= 90 {
-		left += fmt.Sprintf("  ·  API %d%%", int(math.Round(api.V2ex.GetLimitRate()*100)))
+	if conf.ShowLimit() && w >= 112 {
+		rate := int(math.Round(api.V2ex.GetLimitRate() * 100))
+		if left != "" {
+			left += fmt.Sprintf("  ·  API %d%%", rate)
+		} else {
+			left = fmt.Sprintf("API %d%%", rate)
+		}
 	}
 	// Reserve room for the current page's actions before laying out status text.
 	// Truncating the finished line used to hide the rightmost shortcuts.
-	leftWidth := min(lipgloss.Width(left), max(w/4, 0))
-	hints := footerHints(name, max(w-leftWidth-3, 0))
-	left = ansi.TruncateWc(left, max(w-lipgloss.Width(hints)-3, 0), "…")
-	left = lipgloss.NewStyle().Foreground(styles.Theme.Text).Bold(true).Render(left)
-	gap := max(w-lipgloss.Width(left)-lipgloss.Width(hints)-2, 1)
-	line := " " + left + strings.Repeat(" ", gap) + hints
+	leftReserve := min(badgeWidth+lipgloss.Width(left), max(w/3, 0))
+	hints := footerHints(name, max(w-leftReserve-3, 0))
+	availLeft := max(w-lipgloss.Width(hints)-badgeWidth-3, 0)
+	left = ansi.TruncateWc(left, availLeft, "…")
+	if left != "" {
+		left = lipgloss.NewStyle().Foreground(styles.Theme.Text).Render(left)
+	}
+	leftCombined := left
+	if badge != "" && left != "" {
+		leftCombined = badge + " " + left
+	} else if badge != "" {
+		leftCombined = badge
+	}
+	gap := max(w-lipgloss.Width(leftCombined)-lipgloss.Width(hints)-2, 1)
+	line := " " + leftCombined + strings.Repeat(" ", gap) + hints + " "
 	return lipgloss.NewStyle().
 		Background(styles.Theme.Surface).
 		Width(max(w, 1)).
@@ -174,6 +204,7 @@ func footerHints(page string, width int) string {
 	switch page {
 	case "topicPage":
 		return fit(
+			join(hint("↑↓", "选择"), hint("Enter", "打开"), hint("←→", "翻页"), hint("n/Tab", "节点"), hint("/", "过滤"), hint("Ctrl+R", "刷新"), hint("v", "历史"), hint(",", "设置"), hint("?", "帮助")),
 			join(hint("↑↓", "选择"), hint("Enter", "打开"), hint("←→", "翻页"), hint("Tab", "节点"), hint("Ctrl+R", "刷新"), hint("v", "历史"), hint(",", "设置"), hint("?", "帮助")),
 			join(styles.Key.Render("↑↓"), hint("Enter", "打开"), hint("←→", "翻页"), hint("Tab", "节点"), hint("Ctrl+R", "刷新"), hint("v", "历史"), hint(",", "设置")),
 			join(styles.Key.Render("↑↓"), hint("Enter", "打开"), hint("Ctrl+R", "刷新"), hint("v", "历史"), hint(",", "设置")),
@@ -183,6 +214,7 @@ func footerHints(page string, width int) string {
 		)
 	case "detailPage":
 		return fit(
+			join(hint("↑↓", "滚动"), hint("c", "评论"), hint("f", "楼主"), hint("/", "搜索"), hint("Enter", "更多"), hint("Ctrl+R", "刷新"), hint("r", "解码"), hint("F1", "浏览器"), hint("v", "历史"), hint("Q", "返回")),
 			join(hint("↑↓", "滚动"), hint("Enter", "加载评论"), hint("Ctrl+R", "刷新"), hint("r", "解码"), hint("F1", "浏览器"), hint("v", "历史"), hint("Q", "返回")),
 			join(styles.Key.Render("↑↓"), hint("Enter", "评论"), hint("Ctrl+R", "刷新"), hint("F1", "打开"), hint("Q", "返回")),
 			join(hint("Enter", "更多"), hint("Ctrl+R", "重试"), hint("Q", "返回")),
@@ -191,6 +223,7 @@ func footerHints(page string, width int) string {
 		)
 	case "historyPage":
 		return fit(
+			join(hint("↑↓", "选择"), hint("Enter", "打开"), hint("/", "搜索"), hint("x", "删除"), hint("Q", "返回")),
 			join(hint("↑↓", "选择"), hint("Enter", "打开"), hint("Q", "返回")),
 			join(styles.Key.Render("↑↓"), hint("Enter", "打开"), hint("Q", "返回")),
 			hint("Q", "返回"),

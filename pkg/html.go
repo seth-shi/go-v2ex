@@ -41,7 +41,7 @@ func getRenderer(w int) *glamour.TermRenderer {
 }
 
 func getDefaultStyle(isDark bool) ansi.StyleConfig {
-	var conf = ansi.StyleConfig{}
+	var conf ansi.StyleConfig
 	if !term.IsTerminal(int(os.Stdout.Fd())) {
 		conf = glamourstyles.NoTTYStyleConfig
 	} else if isDark {
@@ -50,8 +50,21 @@ func getDefaultStyle(isDark bool) ansi.StyleConfig {
 		conf = glamourstyles.LightStyleConfig
 	}
 
-	// 设置为 nil, 不要用设置文字颜色
+	// Remove default 2-column document margin so rendered Markdown aligns flush
+	// with the post header, metadata, and horizontal dividers.
+	zero := uint(0)
+	conf.Document.Margin = &zero
 	conf.Document.Color = nil
+
+	// Replace raw "# " / "## " heading prefixes with clean editorial bars.
+	if term.IsTerminal(int(os.Stdout.Fd())) {
+		conf.H1.Prefix = "▌ "
+		conf.H1.Suffix = ""
+		conf.H1.BackgroundColor = nil
+		conf.H2.Prefix = "▍ "
+		conf.H3.Prefix = "▪ "
+		conf.H4.Prefix = "• "
+	}
 
 	return conf
 }

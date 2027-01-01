@@ -25,17 +25,73 @@ type FileConfig struct {
 	ShowMode       int    `json:"show_mode"`
 	Env            string `json:"env"`
 	OnboardingDone bool   `json:"onboarding_done"`
+	Proxy          string `json:"proxy,omitempty"`
+	ThemeMode      string `json:"theme_mode,omitempty"`
+	SplitPreview   *bool  `json:"split_preview,omitempty"`
 }
 
+const (
+	ThemeModeAuto  = "auto"
+	ThemeModeDark  = "dark"
+	ThemeModeLight = "light"
+)
+
 func NewDefaultFileConfig() *FileConfig {
+	preview := true
 	return &FileConfig{
-		Token:     "",
-		MyNodes:   "",
-		Timeout:   5,
-		ActiveTab: 0,
-		ShowMode:  consts.ShowModeAll,
-		Env:       envProduction,
+		Token:        "",
+		MyNodes:      "",
+		Timeout:      5,
+		ActiveTab:    0,
+		ShowMode:     consts.ShowModeAll,
+		Env:          envProduction,
+		ThemeMode:    ThemeModeAuto,
+		SplitPreview: &preview,
 	}
+}
+
+func (c *FileConfig) EffectiveTimeout() uint {
+	if c == nil || c.Timeout < 1 || c.Timeout > 120 {
+		return 5
+	}
+	return c.Timeout
+}
+
+func (c *FileConfig) EffectiveThemeMode() string {
+	if c == nil {
+		return ThemeModeAuto
+	}
+	switch strings.ToLower(strings.TrimSpace(c.ThemeMode)) {
+	case ThemeModeDark:
+		return ThemeModeDark
+	case ThemeModeLight:
+		return ThemeModeLight
+	default:
+		return ThemeModeAuto
+	}
+}
+
+func (c *FileConfig) GetThemeModeText() string {
+	switch c.EffectiveThemeMode() {
+	case ThemeModeDark:
+		return "深色主题"
+	case ThemeModeLight:
+		return "浅色主题"
+	default:
+		return "跟随终端"
+	}
+}
+
+func (c *FileConfig) EnableSplitPreview() bool {
+	if c == nil || c.SplitPreview == nil {
+		return true
+	}
+	return *c.SplitPreview
+}
+
+func (c *FileConfig) SetSplitPreview(enabled bool) {
+	v := enabled
+	c.SplitPreview = &v
 }
 
 // ClearLegacyDefaultToken removes only the credential bundled by older

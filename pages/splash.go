@@ -12,6 +12,7 @@ import (
 	"github.com/seth-shi/go-v2ex/v2/model"
 	"github.com/seth-shi/go-v2ex/v2/nav"
 	"github.com/seth-shi/go-v2ex/v2/pkg"
+	"github.com/seth-shi/go-v2ex/v2/styles"
 )
 
 var _ nav.PageLife = splashPage{}
@@ -59,6 +60,7 @@ func (m splashPage) onConfigResult(msg messages.LoadConfigResult) (tea.Model, te
 
 	// 初始化日志, HTTP 请求
 	conf := msg.Result
+	styles.ApplyThemeMode(conf.EffectiveThemeMode())
 	pkg.SetupLogger(conf)
 	api.SetUpHttpClient(conf)
 	pkg.SetUpImageHttpClient(conf)
