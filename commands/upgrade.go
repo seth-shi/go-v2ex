@@ -14,7 +14,7 @@ import (
 	"sync/atomic"
 	"time"
 
-	tea "github.com/charmbracelet/bubbletea"
+	tea "charm.land/bubbletea/v2"
 	"github.com/google/go-github/v73/github"
 	"github.com/mholt/archives"
 	"github.com/minio/selfupdate"

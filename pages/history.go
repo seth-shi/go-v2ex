@@ -4,9 +4,9 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/charmbracelet/bubbles/key"
-	tea "github.com/charmbracelet/bubbletea"
-	"github.com/charmbracelet/lipgloss"
+	"charm.land/bubbles/v2/key"
+	tea "charm.land/bubbletea/v2"
+	"charm.land/lipgloss/v2"
 	"github.com/seth-shi/go-v2ex/v2/commands"
 	"github.com/seth-shi/go-v2ex/v2/consts"
 	"github.com/seth-shi/go-v2ex/v2/g"
@@ -56,7 +56,7 @@ func (m historyPage) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				break
 			}
 		}
-	case tea.KeyMsg:
+	case tea.KeyPressMsg:
 		switch {
 		case key.Matches(msg, consts.AppKeyMap.Refresh):
 			return m, loadHistory()
@@ -76,7 +76,7 @@ func (m historyPage) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	}
 	return m, nil
 }
-func (m historyPage) View() string {
+func (m historyPage) View() tea.View {
 	w, h := pageSize()
 	width, pad := listGeometry(w)
 	heading := joinEdges(styles.Title.Render("阅读历史"), styles.Meta.Render(fmt.Sprintf("%d / 200", len(m.entries))), width)
@@ -116,5 +116,5 @@ func (m historyPage) View() string {
 		}
 		body = indentLines(strings.Join(lines, "\n"), pad)
 	}
-	return fitPage(header+"\n"+body, w, h)
+	return tea.NewView(fitPage(header+"\n"+body, w, h))
 }

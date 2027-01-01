@@ -3,7 +3,12 @@ package pages
 import (
 	"strings"
 
-	"github.com/charmbracelet/bubbles/key"
+	"charm.land/bubbles/v2/key"
+	"charm.land/bubbles/v2/textinput"
+	tea "charm.land/bubbletea/v2"
+	"charm.land/lipgloss/v2"
+	"github.com/charmbracelet/x/ansi"
+	"github.com/muesli/reflow/wrap"
 	"github.com/pkg/browser"
 	"github.com/samber/lo"
 	"github.com/seth-shi/go-v2ex/v2/commands"
@@ -12,12 +17,6 @@ import (
 	"github.com/seth-shi/go-v2ex/v2/messages"
 	"github.com/seth-shi/go-v2ex/v2/model"
 	"github.com/seth-shi/go-v2ex/v2/styles"
-
-	"github.com/charmbracelet/bubbles/textinput"
-	tea "github.com/charmbracelet/bubbletea"
-	"github.com/charmbracelet/lipgloss"
-	"github.com/charmbracelet/x/ansi"
-	"github.com/muesli/reflow/wrap"
 )
 
 const (
@@ -28,7 +27,6 @@ const (
 var (
 	focusedStyle = lipgloss.NewStyle().Foreground(styles.Theme.Accent)
 	blurredStyle = lipgloss.NewStyle().Foreground(styles.Theme.Muted)
-	cursorStyle  = focusedStyle
 	noStyle      = lipgloss.NewStyle()
 )
 
@@ -38,15 +36,28 @@ type settingPage struct {
 	loaded     bool
 }
 
+func newInputStyles() textinput.Styles {
+	s := textinput.DefaultStyles(styles.IsDarkBackground())
+	s.Focused.Prompt = focusedStyle
+	s.Focused.Text = focusedStyle
+	s.Focused.Placeholder = blurredStyle
+	s.Blurred.Prompt = noStyle
+	s.Blurred.Text = noStyle
+	s.Blurred.Placeholder = blurredStyle
+	s.Cursor.Color = styles.Theme.Accent
+	return s
+}
+
 func newSettingPage() settingPage {
 	m := settingPage{
 		inputs: make([]textinput.Model, 2),
 	}
 
+	inputStyles := newInputStyles()
 	var t textinput.Model
 	for i := range m.inputs {
 		t = textinput.New()
-		t.Cursor.Style = cursorStyle
+		t.SetStyles(inputStyles)
 		t.CharLimit = 500
 
 		switch i {
@@ -54,8 +65,6 @@ func newSettingPage() settingPage {
 			t.Placeholder = ""
 			t.Prompt = ""
 			t.Focus()
-			t.PromptStyle = focusedStyle
-			t.TextStyle = focusedStyle
 		case 1:
 			t.Prompt = ""
 			t.Placeholder = "programmer,qna,jobs"
@@ -100,13 +109,13 @@ func (m settingPage) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	switch msg := msg.(type) {
 	case tea.WindowSizeMsg:
 		for i := range m.inputs {
-			m.inputs[i].Width = max(min(msg.Width-10, 72), 16)
+			m.inputs[i].SetWidth(max(min(msg.Width-10, 72), 16))
 		}
 	case messages.LoadConfigResult:
 		m.loaded = true
 		m.inputs[0].SetValue(msg.Result.Token)
 		m.inputs[1].SetValue(msg.Result.MyNodes)
-	case tea.KeyMsg:
+	case tea.KeyPressMsg:
 
 		if key.Matches(msg, consts.AppKeyMap.F1) {
 			return m, func() tea.Msg {
@@ -145,14 +154,10 @@ func (m settingPage) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				if i == m.focusIndex {
 					// Set focused state
 					cmds[i] = m.inputs[i].Focus()
-					m.inputs[i].PromptStyle = focusedStyle
-					m.inputs[i].TextStyle = focusedStyle
 					continue
 				}
 				// Remove focused state
 				m.inputs[i].Blur()
-				m.inputs[i].PromptStyle = noStyle
-				m.inputs[i].TextStyle = noStyle
 			}
 
 			return m, tea.Batch(cmds...)
@@ -195,20 +200,20 @@ func (m settingPage) saveSettings() tea.Cmd {
 	}
 }
 
-func (m settingPage) View() string {
+func (m settingPage) View() tea.View {
 	var (
 		w, h = g.Window.GetSize()
 	)
 
 	if !m.loaded {
-		return loadingView("载入配置中...")
+		return tea.NewView(loadingView("载入配置中..."))
 	}
 
 	panelWidth := min(max(w-8, 32), 76)
 	inputWidth := max(panelWidth-8, 16)
 	compact := h < 30 || w < 50
 	for i := range m.inputs {
-		m.inputs[i].Width = inputWidth
+		m.inputs[i].SetWidth(inputWidth)
 	}
 
 	header := styles.Title.Render("偏好设置") + "\n" + styles.Meta.Render("连接 V2EX，并选择你想关注的节点")
@@ -248,7 +253,7 @@ func (m settingPage) View() string {
 		content = lipgloss.JoinVertical(lipgloss.Left, content, "", pathText)
 	}
 	content = lipgloss.NewStyle().Width(panelWidth).Render(content)
-	return lipgloss.Place(max(w, 1), max(h, 1), lipgloss.Center, lipgloss.Center, content)
+	return tea.NewView(lipgloss.Place(max(w, 1), max(h, 1), lipgloss.Center, lipgloss.Center, content))
 }
 
 func settingField(title, description, input string, active bool, width int) string {
@@ -268,5 +273,5 @@ func settingField(title, description, input string, active bool, width int) stri
 }
 
 func terminalLink(url, label string) string {
-	return ansi.SetHyperlink(url) + styles.Active.Underline(true).Render(label) + ansi.ResetHyperlink()
+	return styles.Active.Underline(true).Hyperlink(url).Render(label)
 }

@@ -3,7 +3,7 @@ package consts
 import (
 	"fmt"
 
-	"github.com/charmbracelet/bubbles/key"
+	"charm.land/bubbles/v2/key"
 	"github.com/seth-shi/go-v2ex/v2/styles"
 )
 
@@ -101,7 +101,7 @@ var AppKeyMap = KeyMap{
 		key.WithHelp("shift+tab", fmt.Sprintf("%s上一个切点", topicPageTitle)),
 	),
 	Space: key.NewBinding(
-		key.WithKeys(" "),
+		key.WithKeys("space"),
 		key.WithHelp("空格", fmt.Sprintf("%s老板键", allPageTitle)),
 	),
 	CtrlQuit: key.NewBinding(

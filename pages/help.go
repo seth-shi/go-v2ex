@@ -3,8 +3,8 @@ package pages
 import (
 	"strings"
 
-	tea "github.com/charmbracelet/bubbletea"
-	"github.com/charmbracelet/lipgloss"
+	tea "charm.land/bubbletea/v2"
+	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
 	"github.com/seth-shi/go-v2ex/v2/g"
 	"github.com/seth-shi/go-v2ex/v2/styles"
@@ -33,7 +33,7 @@ func (m helpPage) OnLeaving() (tea.Model, tea.Cmd) {
 
 func (m helpPage) Update(tea.Msg) (tea.Model, tea.Cmd) { return m, nil }
 
-func (m helpPage) View() string {
+func (m helpPage) View() tea.View {
 	w, h := g.Window.GetSize()
 	panelWidth := min(max(w-4, 1), 92)
 
@@ -100,7 +100,7 @@ func (m helpPage) View() string {
 		Border(lipgloss.RoundedBorder()).BorderForeground(styles.Theme.Subtle).
 		Padding(0, 2).Width(max(panelWidth-6, 1)).
 		Render(content)
-	return lipgloss.Place(max(w, 1), max(h, 1), lipgloss.Center, lipgloss.Center, panel)
+	return tea.NewView(lipgloss.Place(max(w, 1), max(h, 1), lipgloss.Center, lipgloss.Center, panel))
 }
 
 func helpSection(title string, items []shortcut, width int) string {

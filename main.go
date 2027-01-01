@@ -1,7 +1,7 @@
 package main
 
 import (
-	tea "github.com/charmbracelet/bubbletea"
+	tea "charm.land/bubbletea/v2"
 	"github.com/dromara/carbon/v2"
 	"github.com/samber/lo"
 	"github.com/seth-shi/go-v2ex/v2/pages"
@@ -15,5 +15,5 @@ func main() {
 
 	// 初始化到开平页面
 	s := pages.NewUI(appVersion)
-	lo.Must1(tea.NewProgram(s, tea.WithAltScreen()).Run())
+	lo.Must1(tea.NewProgram(s).Run())
 }

@@ -6,7 +6,7 @@ import (
 	"path/filepath"
 	"testing"
 
-	tea "github.com/charmbracelet/bubbletea"
+	tea "charm.land/bubbletea/v2"
 	"github.com/seth-shi/go-v2ex/v2/g"
 	"github.com/seth-shi/go-v2ex/v2/messages"
 	"github.com/seth-shi/go-v2ex/v2/model"
@@ -75,11 +75,11 @@ func TestInitialTopicFailureShowsRetryAndStopsLoading(t *testing.T) {
 	failed := updated.(topicPage)
 	require.False(t, failed.loading)
 	require.ErrorIs(t, failed.loadErr, failure)
-	require.Contains(t, failed.View(), "主题加载失败")
-	require.Contains(t, failed.View(), "Ctrl+R")
+	require.Contains(t, failed.View().Content, "主题加载失败")
+	require.Contains(t, failed.View().Content, "Ctrl+R")
 	require.Nil(t, cmd)
 
-	updated, retry := failed.Update(tea.KeyMsg{Type: tea.KeyCtrlR})
+	updated, retry := failed.Update(tea.KeyPressMsg{Code: 'r', Mod: tea.ModCtrl})
 	retrying := updated.(topicPage)
 	require.NotNil(t, retry)
 	require.True(t, retrying.loading)
@@ -92,7 +92,7 @@ func TestInitialTopicFailureShowsRetryAndStopsLoading(t *testing.T) {
 func TestTopicRefreshFailureRetainsExistingListAndSelection(t *testing.T) {
 	requestPageEnvironment(t)
 	page := loadedRequestTopicPage()
-	updated, refresh := page.Update(tea.KeyMsg{Type: tea.KeyCtrlR})
+	updated, refresh := page.Update(tea.KeyPressMsg{Code: 'r', Mod: tea.ModCtrl})
 	refreshing := updated.(topicPage)
 	require.NotNil(t, refresh)
 	require.True(t, refreshing.loading)
@@ -109,14 +109,14 @@ func TestTopicRefreshFailureRetainsExistingListAndSelection(t *testing.T) {
 	require.Equal(t, page.topics, failed.topics)
 	require.Equal(t, page.index, failed.index)
 	require.Equal(t, page.page, failed.page)
-	require.Contains(t, failed.View(), "保留当前列表")
-	require.Contains(t, failed.View(), "Ctrl+R")
+	require.Contains(t, failed.View().Content, "保留当前列表")
+	require.Contains(t, failed.View().Content, "Ctrl+R")
 }
 
 func TestTopicRefreshKeepsSelectedTopicByIDOnSamePage(t *testing.T) {
 	requestPageEnvironment(t)
 	page := loadedRequestTopicPage()
-	updated, cmd := page.Update(tea.KeyMsg{Type: tea.KeyCtrlR})
+	updated, cmd := page.Update(tea.KeyPressMsg{Code: 'r', Mod: tea.ModCtrl})
 	refreshing := updated.(topicPage)
 	require.NotNil(t, cmd)
 	updated, _ = refreshing.Update(messages.GetTopicResponse{
@@ -196,8 +196,8 @@ func TestDetailPageIgnoresOldRequestsEvenForSameTopic(t *testing.T) {
 
 func TestReplyFailureRetriesSamePageWithoutDuplicatingComments(t *testing.T) {
 	requestPageEnvironment(t)
-	for _, retryKey := range []tea.KeyType{tea.KeyEnter, tea.KeyCtrlR} {
-		t.Run(tea.KeyMsg{Type: retryKey}.String(), func(t *testing.T) {
+	for _, retryKey := range []tea.KeyPressMsg{{Code: tea.KeyEnter}, {Code: 'r', Mod: tea.ModCtrl}} {
+		t.Run(retryKey.String(), func(t *testing.T) {
 			page := loadedRequestDetailPage()
 			request := page.startReply(2)
 			require.NotNil(t, request)
@@ -211,7 +211,7 @@ func TestReplyFailureRetriesSamePageWithoutDuplicatingComments(t *testing.T) {
 			require.Equal(t, 1, failed.replyPageInfo.CurrPage)
 			require.Contains(t, failed.replyStatus(80), "重试")
 
-			updated, retry := failed.Update(tea.KeyMsg{Type: retryKey})
+			updated, retry := failed.Update(retryKey)
 			retrying := updated.(detailPage)
 			require.NotNil(t, retry)
 			require.True(t, retrying.replyLoading)
@@ -259,7 +259,7 @@ func TestDetailFailuresNeverRecordBrowsingHistory(t *testing.T) {
 				historyBefore, err = os.ReadFile(path)
 				require.NoError(t, err)
 				page = loadedRequestDetailPage()
-				updated, request := page.Update(tea.KeyMsg{Type: tea.KeyCtrlR})
+				updated, request := page.Update(tea.KeyPressMsg{Code: 'r', Mod: tea.ModCtrl})
 				require.NotNil(t, request)
 				page = updated.(detailPage)
 			}
@@ -269,7 +269,7 @@ func TestDetailFailuresNeverRecordBrowsingHistory(t *testing.T) {
 			require.Nil(t, cmd)
 			require.False(t, failed.loading)
 			require.ErrorIs(t, failed.loadErr, failure)
-			require.Contains(t, failed.View(), "Ctrl+R")
+			require.Contains(t, failed.View().Content, "Ctrl+R")
 			if refreshing {
 				require.Equal(t, page.contentDetail, failed.contentDetail)
 				after, err := os.ReadFile(path)

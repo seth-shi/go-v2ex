@@ -1,27 +1,27 @@
 package styles
 
 import (
-	"github.com/charmbracelet/lipgloss"
+	"charm.land/lipgloss/v2"
 )
 
 var (
-	MemberPro = lipgloss.NewStyle().
-			Background(lipgloss.AdaptiveColor{Light: "#323A45", Dark: "#34404C"}).
-			Foreground(lipgloss.AdaptiveColor{Light: "#F5F5F6", Dark: "#E6EDF3"}).
+	memberProStyle = lipgloss.NewStyle().
+			Background(AdaptiveColor{Light: lipgloss.Color("#323A45"), Dark: lipgloss.Color("#34404C")}).
+			Foreground(AdaptiveColor{Light: lipgloss.Color("#F5F5F6"), Dark: lipgloss.Color("#E6EDF3")}).
 			PaddingLeft(1).
-			PaddingRight(1).
-			Render("PRO")
-	MemberMe = lipgloss.NewStyle().
-			Background(lipgloss.AdaptiveColor{Light: "#FFF0DC", Dark: "#4B2F16"}).
-			Foreground(lipgloss.AdaptiveColor{Light: "#B45309", Dark: "#FDBA74"}).
+			PaddingRight(1)
+	memberMeStyle = lipgloss.NewStyle().
+			Background(AdaptiveColor{Light: lipgloss.Color("#FFF0DC"), Dark: lipgloss.Color("#4B2F16")}).
+			Foreground(AdaptiveColor{Light: lipgloss.Color("#B45309"), Dark: lipgloss.Color("#FDBA74")}).
 			PaddingLeft(1).
-			PaddingRight(1).
-			Render("YOU")
-
-	MemberOp = lipgloss.NewStyle().
-			Background(lipgloss.AdaptiveColor{Light: "#E6F8F0", Dark: "#143C30"}).
-			Foreground(lipgloss.AdaptiveColor{Light: "#13795B", Dark: "#5AD7A0"}).
+			PaddingRight(1)
+	memberOpStyle = lipgloss.NewStyle().
+			Background(AdaptiveColor{Light: lipgloss.Color("#E6F8F0"), Dark: lipgloss.Color("#143C30")}).
+			Foreground(AdaptiveColor{Light: lipgloss.Color("#13795B"), Dark: lipgloss.Color("#5AD7A0")}).
 			PaddingLeft(1).
-			PaddingRight(1).
-			Render("OP")
+			PaddingRight(1)
 )
+
+func MemberPro() string { return memberProStyle.Render("PRO") }
+func MemberMe() string  { return memberMeStyle.Render("YOU") }
+func MemberOp() string  { return memberOpStyle.Render("OP") }

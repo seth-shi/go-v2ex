@@ -6,8 +6,9 @@ import (
 	"testing"
 	"time"
 
-	tea "github.com/charmbracelet/bubbletea"
-	"github.com/charmbracelet/lipgloss"
+	tea "charm.land/bubbletea/v2"
+	"charm.land/lipgloss/v2"
+	"github.com/charmbracelet/x/ansi"
 	"github.com/seth-shi/go-v2ex/v2/consts"
 	"github.com/seth-shi/go-v2ex/v2/g"
 	"github.com/seth-shi/go-v2ex/v2/model"
@@ -35,7 +36,7 @@ func TestTopicPageFitsCommonTerminalWidths(t *testing.T) {
 	for _, width := range []int{40, 60, 80, 120} {
 		t.Run(strconv.Itoa(width), func(t *testing.T) {
 			g.Window.SetSize(tea.WindowSizeMsg{Width: width, Height: 30})
-			assertViewFits(t, page.View(), width, 30)
+			assertViewFits(t, page.View().Content, width, 30)
 		})
 	}
 }
@@ -68,8 +69,8 @@ func TestDetailPageResizesViewport(t *testing.T) {
 	page := newDetailPage(1)
 	model, _ := page.Update(tea.WindowSizeMsg{Width: 60, Height: 20})
 	resized := model.(detailPage)
-	require.Equal(t, 60, resized.viewport.Width)
-	require.GreaterOrEqual(t, resized.viewport.Height, 1)
+	require.Equal(t, 60, resized.viewport.Width())
+	require.GreaterOrEqual(t, resized.viewport.Height(), 1)
 }
 
 func TestDetailContentFitsResponsiveReadingColumn(t *testing.T) {
@@ -96,7 +97,7 @@ func TestDetailContentFitsResponsiveReadingColumn(t *testing.T) {
 	for _, width := range []int{40, 60, 120} {
 		t.Run(strconv.Itoa(width), func(t *testing.T) {
 			g.Window.SetSize(tea.WindowSizeMsg{Width: width, Height: 30})
-			page.viewport.Width = width
+			page.viewport.SetWidth(width)
 			assertLinesFit(t, page.headerView(), width)
 			assertLinesFit(t, page.buildContent(), width)
 			require.Contains(t, page.buildContent(), "Enter  加载下一页评论")
@@ -122,7 +123,7 @@ func TestDetailReplyStatusCoversEmptyMoreAndFinished(t *testing.T) {
 func TestFooterFitsCommonTerminalWidths(t *testing.T) {
 	g.Session.HideFooter.Store(false)
 	footer := NewFooter("2.3.9")
-	footer.statusBar.FirstColumn = "12/128 • 1280条"
+	footer.firstText = "12/128 • 1280条"
 	for _, width := range []int{60, 80, 120} {
 		t.Run(strconv.Itoa(width), func(t *testing.T) {
 			g.Window.SetSize(tea.WindowSizeMsg{Width: width, Height: 24})
@@ -148,9 +149,9 @@ func TestEmptyTopicPageHasStateAndCannotOpenZeroID(t *testing.T) {
 	g.Window.SetSize(tea.WindowSizeMsg{Width: 60, Height: 24})
 	page := newTopicPage()
 	page.loading = false
-	require.Contains(t, page.View(), "这里还没有主题")
+	require.Contains(t, page.View().Content, "这里还没有主题")
 
-	updated, cmd := page.Update(tea.KeyMsg{Type: tea.KeyEnter})
+	updated, cmd := page.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
 	require.Nil(t, cmd)
 	require.Equal(t, page, updated)
 }
@@ -158,7 +159,7 @@ func TestEmptyTopicPageHasStateAndCannotOpenZeroID(t *testing.T) {
 func TestTopicLoadingStateFitsInsidePage(t *testing.T) {
 	g.Window.SetSize(tea.WindowSizeMsg{Width: 40, Height: 24})
 	page := newTopicPage()
-	assertViewFits(t, page.View(), 40, 24)
+	assertViewFits(t, page.View().Content, 40, 24)
 }
 
 func TestSettingsNodeInputAcceptsCommaSeparator(t *testing.T) {
@@ -169,7 +170,7 @@ func TestSettingsNodeInputAcceptsCommaSeparator(t *testing.T) {
 	page.inputs[1].Focus()
 	page.inputs[1].SetValue("programmer")
 
-	updated, _ := page.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{','}})
+	updated, _ := page.Update(tea.KeyPressMsg{Code: ',', Text: ","})
 	require.Equal(t, "programmer,", updated.(settingPage).inputs[1].Value())
 }
 
@@ -205,7 +206,7 @@ func TestMainPageDoesNotRequireToken(t *testing.T) {
 func TestTerminalLinkUsesOSC8(t *testing.T) {
 	link := terminalLink(tokenSettingsURL, "创建令牌")
 	require.Contains(t, link, tokenSettingsURL)
-	require.Contains(t, link, "创建令牌")
+	require.Contains(t, ansi.Strip(link), "创建令牌")
 	require.Equal(t, 8, lipgloss.Width(link))
 }
 
@@ -213,9 +214,9 @@ func TestSettingsLinksToNodeDirectory(t *testing.T) {
 	g.Window.SetSize(tea.WindowSizeMsg{Width: 80, Height: 24})
 	settings := newSettingPage()
 	settings.loaded = true
-	view := settings.View()
+	view := settings.View().Content
 	require.Contains(t, view, nodeDirectoryURL)
-	require.Contains(t, view, "查看全部节点")
+	require.Contains(t, ansi.Strip(view), "查看全部节点")
 }
 
 func TestAuxiliaryPagesFitCommonTerminalSizes(t *testing.T) {
@@ -236,9 +237,9 @@ func TestAuxiliaryPagesFitCommonTerminalSizes(t *testing.T) {
 		name := strconv.Itoa(size.Width) + "x" + strconv.Itoa(size.Height)
 		t.Run(name, func(t *testing.T) {
 			g.Window.SetSize(size)
-			assertViewFits(t, settings.View(), size.Width, size.Height)
-			assertViewFits(t, newHelpPage().View(), size.Width, size.Height)
-			assertViewFits(t, newBossPage().View(), size.Width, size.Height)
+			assertViewFits(t, settings.View().Content, size.Width, size.Height)
+			assertViewFits(t, newHelpPage().View().Content, size.Width, size.Height)
+			assertViewFits(t, newBossPage().View().Content, size.Width, size.Height)
 			assertViewFits(t, loadingView("正在载入配置"), size.Width, size.Height)
 		})
 	}

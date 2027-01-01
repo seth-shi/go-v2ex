@@ -7,10 +7,10 @@ import (
 	"strings"
 	"time"
 
-	"github.com/charmbracelet/bubbles/progress"
-	"github.com/charmbracelet/bubbles/spinner"
-	tea "github.com/charmbracelet/bubbletea"
-	"github.com/charmbracelet/lipgloss"
+	"charm.land/bubbles/v2/progress"
+	"charm.land/bubbles/v2/spinner"
+	tea "charm.land/bubbletea/v2"
+	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
 	"github.com/samber/lo"
 	"github.com/samber/lo/mutable"
@@ -30,7 +30,7 @@ var (
 	runningJobs   []string
 	packages      = getPackages()
 	progressModel = progress.New(
-		progress.WithGradient("#636e72", "#2980b9"),
+		progress.WithColors(lipgloss.Color("#636e72"), lipgloss.Color("#2980b9")),
 	)
 	_ nav.PageLife = bossPage{}
 )
@@ -53,7 +53,7 @@ func (m bossPage) OnEntering() (tea.Model, tea.Cmd) {
 	var (
 		w, _ = g.Window.GetSize()
 	)
-	progressModel.Width = max(w/2, 20)
+	progressModel.SetWidth(max(w/2, 20))
 	g.Session.HideFooter.Store(true)
 	return m, commands.Post(messages.BossStartInstallPkgMsg{})
 }
@@ -68,7 +68,7 @@ func (m bossPage) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	switch msg.(type) {
 	case tea.WindowSizeMsg:
 		w, _ := g.Window.GetSize()
-		progressModel.Width = max(min(w-12, 60), 10)
+		progressModel.SetWidth(max(min(w-12, 60), 10))
 		return m, nil
 	case messages.BossStartInstallPkgMsg:
 		// 随机安装一个
@@ -96,16 +96,14 @@ func (m bossPage) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.spinner, cmd = m.spinner.Update(msg)
 		return m, cmd
 	case progress.FrameMsg:
-		newModel, cmd := progressModel.Update(msg)
-		if newModel, ok := newModel.(progress.Model); ok {
-			progressModel = newModel
-		}
+		var cmd tea.Cmd
+		progressModel, cmd = progressModel.Update(msg)
 		return m, cmd
 	}
 	return m, nil
 }
 
-func (m bossPage) View() string {
+func (m bossPage) View() tea.View {
 
 	var (
 		content strings.Builder
@@ -113,7 +111,7 @@ func (m bossPage) View() string {
 		checked = lipgloss.NewStyle().Foreground(styles.Theme.Success).Render("✓")
 	)
 	panelWidth := min(max(w-6, 34), 76)
-	progressModel.Width = max(min(panelWidth-4, 60), 10)
+	progressModel.SetWidth(max(min(panelWidth-4, 60), 10))
 	visibleJobs := max(min(h-12, 8), 3)
 	start := max(len(runningJobs)-visibleJobs, 0)
 
@@ -143,7 +141,7 @@ func (m bossPage) View() string {
 		styles.Meta.Bold(true).Render("最近任务"), "", strings.TrimSpace(content.String()),
 	)
 	panel := lipgloss.NewStyle().Border(lipgloss.RoundedBorder()).BorderForeground(styles.Theme.Subtle).Padding(1, 2).Width(panelWidth).Render(body)
-	return lipgloss.Place(max(w, 1), max(h, 1), lipgloss.Center, lipgloss.Center, panel)
+	return tea.NewView(lipgloss.Place(max(w, 1), max(h, 1), lipgloss.Center, lipgloss.Center, panel))
 }
 
 func (m bossPage) downloadAndInstall(pkg string) (tea.Model, tea.Cmd) {

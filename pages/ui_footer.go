@@ -8,12 +8,11 @@ import (
 	"strings"
 	"time"
 
-	"github.com/charmbracelet/bubbles/key"
-	"github.com/charmbracelet/bubbles/spinner"
-	tea "github.com/charmbracelet/bubbletea"
-	"github.com/charmbracelet/lipgloss"
+	"charm.land/bubbles/v2/key"
+	"charm.land/bubbles/v2/spinner"
+	tea "charm.land/bubbletea/v2"
+	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
-	"github.com/mistakenelf/teacup/statusbar"
 	"github.com/samber/lo"
 	"github.com/seth-shi/go-v2ex/v2/api"
 	"github.com/seth-shi/go-v2ex/v2/commands"
@@ -33,47 +32,14 @@ type FooterComponents struct {
 	firstText  string
 	spinner    spinner.Model
 	appVersion string
-
-	statusBar statusbar.Model
 }
 
 func NewFooter(appVersion string) FooterComponents {
-
-	sb := statusbar.New(
-		statusbar.ColorConfig{
-			// 主区域
-			Foreground: lipgloss.AdaptiveColor{Dark: "#FFFFFF", Light: "#FFFFFF"},
-			Background: lipgloss.AdaptiveColor{Light: "#005FB8", Dark: "#005FB8"},
-		},
-		statusbar.ColorConfig{
-			// 辅助区1
-			Foreground: lipgloss.AdaptiveColor{Dark: "#999999", Light: "#999999"},
-			Background: lipgloss.AdaptiveColor{Light: "#F8F8F8", Dark: "#F8F8F8"},
-		},
-		statusbar.ColorConfig{
-			// 辅助区2
-			Foreground: lipgloss.AdaptiveColor{Dark: "#EEEEEE", Light: "#EEEEEE"},
-			Background: lipgloss.AdaptiveColor{Light: "#636e72", Dark: "#636e72"},
-		},
-		statusbar.ColorConfig{
-			// 强调区
-			Foreground: lipgloss.AdaptiveColor{Dark: "#FFFFFF", Light: "#FFFFFF"},
-			Background: lipgloss.AdaptiveColor{Light: "#005FB8", Dark: "#005FB8"},
-		},
-	)
-
-	sb.SetContent(
-		"",
-		"",
-		"?查看帮助",
-		fmt.Sprintf("%s[%s]@%s", consts.AppName, appVersion, consts.AppOwner),
-	)
 
 	return FooterComponents{
 		// 最大加载数限定
 		loadings:   make(map[int]string, 10),
 		spinner:    spinner.New(spinner.WithSpinner(spinner.Points)),
-		statusBar:  sb,
 		appVersion: appVersion,
 	}
 }
@@ -90,9 +56,6 @@ func (m FooterComponents) Update(msg tea.Msg) (FooterComponents, tea.Cmd) {
 		cmds []tea.Cmd
 		cmd  tea.Cmd
 	)
-
-	m.statusBar, cmd = m.statusBar.Update(msg)
-	cmds = append(cmds, cmd)
 
 	switch msg := msg.(type) {
 	case messages.CheckUpgradeAppRequest:
@@ -113,11 +76,10 @@ func (m FooterComponents) Update(msg tea.Msg) (FooterComponents, tea.Cmd) {
 		}
 		m.secondText = msg.HelpText
 		m.firstText = msg.FirstText
-		m.statusBar.FirstColumn = msg.FirstText
 	// 不直接发消息, 因为 msg需要一个延迟, 代理转发
 	case messages.ProxyShowToastRequest:
 		cmds = append(cmds, commands.AlertInfo(msg.Text))
-	case tea.KeyMsg:
+	case tea.KeyPressMsg:
 		switch {
 		case key.Matches(msg, consts.AppKeyMap.UpgradeApp):
 			cmds = append(cmds, commands.UpgradeApp(m.appVersion))
@@ -125,7 +87,7 @@ func (m FooterComponents) Update(msg tea.Msg) (FooterComponents, tea.Cmd) {
 			cmds = append(cmds, m.onSwitchShowMode())
 		}
 	case messages.UpgradeStateMessage:
-		m.statusBar.FirstColumn = msg.State.Text()
+		m.firstText = msg.State.Text()
 		cmds = append(cmds, tea.Tick(time.Second, commands.CheckDownloadProcessMessages(msg.State)))
 	case spinner.TickMsg:
 		m.spinner, cmd = m.spinner.Update(msg)

@@ -4,45 +4,50 @@ import (
 	"os"
 	"sync"
 
-	"github.com/charmbracelet/glamour"
-	"github.com/charmbracelet/glamour/ansi"
-	"github.com/charmbracelet/glamour/styles"
-	"github.com/charmbracelet/lipgloss"
+	"charm.land/glamour/v2"
+	"charm.land/glamour/v2/ansi"
+	glamourstyles "charm.land/glamour/v2/styles"
+	"github.com/seth-shi/go-v2ex/v2/styles"
 	"golang.org/x/term"
 )
 
+type rendererKey struct {
+	width  int
+	isDark bool
+}
+
 var (
-	renderers   = make(map[int]*glamour.TermRenderer)
+	renderers   = make(map[rendererKey]*glamour.TermRenderer)
 	renderersMu sync.Mutex
 )
 
 func getRenderer(w int) *glamour.TermRenderer {
 	w = max(w, 1)
+	isDark := styles.IsDarkBackground()
+	key := rendererKey{width: w, isDark: isDark}
 	renderersMu.Lock()
 	defer renderersMu.Unlock()
-	if renderer, ok := renderers[w]; ok {
+	if renderer, ok := renderers[key]; ok {
 		return renderer
 	}
 	renderer, _ := glamour.NewTermRenderer(
 		glamour.WithBaseURL("https://www.v2ex.com"),
 		glamour.WithEmoji(),
 		glamour.WithWordWrap(w),
-		glamour.WithStyles(getDefaultStyle()),
+		glamour.WithStyles(getDefaultStyle(isDark)),
 	)
-	renderers[w] = renderer
+	renderers[key] = renderer
 	return renderer
 }
 
-func getDefaultStyle() ansi.StyleConfig {
+func getDefaultStyle(isDark bool) ansi.StyleConfig {
 	var conf = ansi.StyleConfig{}
 	if !term.IsTerminal(int(os.Stdout.Fd())) {
-		conf = styles.NoTTYStyleConfig
+		conf = glamourstyles.NoTTYStyleConfig
+	} else if isDark {
+		conf = glamourstyles.DarkStyleConfig
 	} else {
-		if lipgloss.HasDarkBackground() {
-			conf = styles.DarkStyleConfig
-		} else {
-			conf = styles.LightStyleConfig
-		}
+		conf = glamourstyles.LightStyleConfig
 	}
 
 	// 设置为 nil, 不要用设置文字颜色
