@@ -44,8 +44,8 @@ func (m helpPage) View() tea.View {
 	innerWidth := max(panelWidth-6, 26)
 
 	navigation := []shortcut{
-		{"↑↓ / J K", "列表选择与滚轮滚动"},
-		{"←→ / H L", "列表上一页 / 下一页"},
+		{"↑↓ / J K", "列表选择与上下滚动"},
+		{"←→ / H L", "翻页 / 详情整页滚动"},
 		{"g / G", "跳至顶部 / 底部"},
 		{"n / Tab", "节点速选 / 切换分组"},
 		{"/", "列表过滤 / 页内搜索"},
@@ -62,16 +62,16 @@ func (m helpPage) View() tea.View {
 	}
 	global := []shortcut{
 		{"?", "打开或关闭帮助面板"},
-		{", / `", "设置令牌/代理/主题"},
-		{"Space", "老板键 / Tab切场景"},
-		{"Ctrl+S", "保存配置并热生效"},
-		{"Q", "返回上页 / 首页退出"},
-		{"Esc", "清除搜索 / 退出程序"},
+		{", / `", "设置令牌/节点/代理"},
+		{"Space", "老板键 / 设置页勾选"},
+		{"Ctrl+S", "保存设置并热生效"},
+		{"Q / Esc", "返回上页 / 首页退出"},
+		{"Ctrl+C", "任意位置立即退出"},
 	}
 
 	header := joinEdges(
 		styles.Active.Bold(true).Render("◆ ")+styles.Title.Render("快捷键与操作指南"),
-		styles.Meta.Render("支持键盘 Vim 流与鼠标滚轮"),
+		styles.Meta.Render("支持鼠标自由选中复制文本"),
 		innerWidth,
 	)
 
@@ -120,7 +120,7 @@ func (m helpPage) View() tea.View {
 		)
 	}
 
-	note := styles.Meta.Render(ansi.TruncateWc("按 ? 或 Q 返回 · 网络连接超时请按 , 在「3 网络与外观」中配置代理", innerWidth, "…"))
+	note := styles.Meta.Render(ansi.TruncateWc("按 ? / Q / Esc 返回 · 网络超时请按 , 在设置页配置代理", innerWidth, "…"))
 	var content string
 	if h < 25 {
 		content = lipgloss.JoinVertical(lipgloss.Left, header, groups, note)

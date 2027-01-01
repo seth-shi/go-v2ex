@@ -76,7 +76,18 @@ func (m detailPage) CapturesInput() bool {
 }
 
 func (m detailPage) InterceptEscape() bool {
-	return m.searching || m.searchQuery != ""
+	return m.searching || m.searchQuery != "" || m.opOnly
+}
+
+func configureDetailViewportKeyMap(vp *viewport.Model) {
+	vp.KeyMap.Up = consts.AppKeyMap.Up
+	vp.KeyMap.Down = consts.AppKeyMap.Down
+	vp.KeyMap.PageUp = key.NewBinding(key.WithKeys("a", "left", "h", "pgup", "b"))
+	vp.KeyMap.PageDown = key.NewBinding(key.WithKeys("d", "right", "l", "pgdown"))
+	vp.KeyMap.HalfPageUp = key.NewBinding(key.WithKeys("ctrl+u"))
+	vp.KeyMap.HalfPageDown = key.NewBinding(key.WithKeys("ctrl+d"))
+	vp.KeyMap.Left.SetEnabled(false)
+	vp.KeyMap.Right.SetEnabled(false)
 }
 
 func (m detailPage) OnEntering() (tea.Model, tea.Cmd) {
@@ -84,10 +95,7 @@ func (m detailPage) OnEntering() (tea.Model, tea.Cmd) {
 	m.viewport.SetWidth(w)
 	m.viewport.SetHeight(max(h-lipgloss.Height(m.headerView())-1, 1))
 	m.viewport.MouseWheelEnabled = true
-	m.viewport.KeyMap.Up = consts.AppKeyMap.Up
-	m.viewport.KeyMap.Down = consts.AppKeyMap.Down
-	m.viewport.KeyMap.Left = consts.AppKeyMap.Left
-	m.viewport.KeyMap.Right = consts.AppKeyMap.Right
+	configureDetailViewportKeyMap(&m.viewport)
 	if m.contentDetail.Id > 0 {
 		m.refreshContent()
 	}
@@ -115,6 +123,7 @@ func (m detailPage) AcceptsMessage(msg tea.Msg) bool {
 func newDetailPage(id int64) detailPage {
 	vp := viewport.New(viewport.WithWidth(40), viewport.WithHeight(40))
 	vp.MouseWheelEnabled = true
+	configureDetailViewportKeyMap(&vp)
 	vp.HighlightStyle = lipgloss.NewStyle().
 		Foreground(styles.Theme.OnAccent).
 		Background(styles.Theme.Warning)
@@ -295,11 +304,18 @@ func (m detailPage) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return m, tiCmd
 		}
 
-		if msg.String() == "esc" && m.searchQuery != "" {
-			m.searchQuery = ""
-			m.searchInput.SetValue("")
-			m.applySearchHighlights(false)
-			return m, nil
+		if msg.String() == "esc" {
+			if m.searchQuery != "" {
+				m.searchQuery = ""
+				m.searchInput.SetValue("")
+				m.applySearchHighlights(false)
+				return m, nil
+			}
+			if m.opOnly {
+				m.opOnly = false
+				m.refreshContent()
+				return m, nil
+			}
 		}
 
 		switch {

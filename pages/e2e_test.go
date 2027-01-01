@@ -119,25 +119,33 @@ func TestEndToEndProgramInteractiveFlow(t *testing.T) {
 	emu.SendText("q")
 	waitForScreen("问与答", 4*time.Second)
 
-	// 8. Open help page via '?', then close via '?'
+	// 8. Open help page via '?', then close via Esc (verifying Esc closes modal instead of killing app!)
 	emu.SendText("?")
-	waitForScreen("快捷键", 4*time.Second)
-	emu.SendText("?")
+	waitForScreen("快捷键与操作指南", 4*time.Second)
+	emu.SendText("\x1b")
 	waitForScreen("尝试写了一个 Gameboy 模拟器", 4*time.Second)
 
-	// 9. Open Boss page via Space ("space" keybinding in Bubble Tea v2!), let progress animate, close via Space
+	// 9. Open Boss page via Space, let progress animate, close via Space
 	emu.SendText(" ")
 	waitForScreen("依赖安装程序", 4*time.Second)
 	time.Sleep(300 * time.Millisecond)
 	emu.SendText(" ")
 	waitForScreen("尝试写了一个 Gameboy 模拟器", 4*time.Second)
 
-	// 10. Open Settings via ',', switch to node input, type ',go' (verifying ',' doesn't close settings!), exit via '`'
+	// 10. Open single-screen Settings via ',', Tab to MyNodes text & type ',go',
+	// then Tab to inline quick-pick node checkboxes and press SPACE to check '分享创造' ('create')!
 	emu.SendText(",")
 	waitForScreen("偏好设置", 4*time.Second)
 	emu.SendText("\t,go")
 	waitForScreen("programmer,qna,go", 4*time.Second)
-	emu.SendText("`")
+	// Tab into quick-pick node checkboxes (cursor starts at index 0='programmer', move right twice to index 2='create')
+	emu.SendText("\t")
+	emu.SendKey(cvt.KeyPressEvent{Code: tea.KeyRight})
+	emu.SendKey(cvt.KeyPressEvent{Code: tea.KeyRight})
+	emu.SendText(" ")
+	waitForScreen("programmer,qna,go,create", 4*time.Second)
+	// Exit Settings via Esc (must return to topicPage, NOT quit app!)
+	emu.SendText("\x1b")
 	waitForScreen("尝试写了一个 Gameboy 模拟器", 4*time.Second)
 
 	// 11. Toggle footer mode via '=' (triggers BubbleUp v2 toast alert)

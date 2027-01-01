@@ -297,7 +297,7 @@ func (m topicPage) updateNodePicker(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 			m.pickingNode = false
 			return m.selectTab(9)
 		}
-	case "enter", "e", "o":
+	case "enter", "space", "e", "o":
 		m.pickingNode = false
 		return m.selectTab(m.pickerIndex)
 	}
@@ -443,7 +443,7 @@ func (m topicPage) renderTopics(height int) string {
 	}
 
 	idx := min(max(m.index, 0), len(items)-1)
-	useSplit := w >= splitPreviewMinWidth && height >= 10 && g.Config.Get().EnableSplitPreview()
+	useSplit := w >= splitPreviewMinWidth && height >= 10 && g.Config.Get().EnableSplitPreview() && strings.TrimSpace(items[idx].Content) != ""
 	listWidth := width
 	previewWidth := 0
 	if useSplit {

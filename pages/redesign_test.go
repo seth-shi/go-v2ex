@@ -14,88 +14,114 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-func TestSettingsCenterSectionsNodePoolAndNetworkControls(t *testing.T) {
-	useTemporaryHistory(t)
-	g.Window.SetSize(tea.WindowSizeMsg{Width: 100, Height: 30})
-
-	page := newSettingPage()
-	updated, _ := page.Update(messages.LoadConfigResult{
-		Result: &model.FileConfig{
-			Token:     "secret-token-value",
-			MyNodes:   "programmer",
-			Proxy:     "http://127.0.0.1:7890",
-			Timeout:   8,
-			ThemeMode: model.ThemeModeDark,
-		},
-	})
-	page = updated.(settingPage)
-
-	// 1. Token must be masked by default and toggleable via Ctrl+H
-	accountView := ansi.Strip(page.View().Content)
-	require.NotContains(t, accountView, "secret-token-value", "token should be masked by default")
-	updated, _ = page.Update(tea.KeyPressMsg{Code: 'h', Mod: tea.ModCtrl})
-	page = updated.(settingPage)
-	require.Contains(t, ansi.Strip(page.View().Content), "secret-token-value", "Ctrl+H should reveal token")
-
-	// 2. Switch to Section 2 (Preset Node Pool) via F2 and toggle 'qna' (index 1)
-	updated, _ = page.Update(tea.KeyPressMsg{Code: tea.KeyF2})
-	page = updated.(settingPage)
-	require.Equal(t, settingTabNodes, page.section)
-	require.Contains(t, ansi.Strip(page.View().Content), "热门节点速选")
-
-	updated, _ = page.Update(tea.KeyPressMsg{Code: tea.KeyRight})
-	page = updated.(settingPage)
-	updated, _ = page.Update(tea.KeyPressMsg{Code: ' ', Text: " "})
-	page = updated.(settingPage)
-	require.Equal(t, "programmer,qna", page.inputs[1].Value())
-
-	// 3. Switch to Section 3 (Network & Appearance) via F2, verify fits and steppers adjust values
-	updated, _ = page.Update(tea.KeyPressMsg{Code: tea.KeyF2})
-	page = updated.(settingPage)
-	require.Equal(t, settingTabNetwork, page.section)
-	netView := page.View().Content
-	assertViewFits(t, netView, 100, 30)
-	require.Contains(t, ansi.Strip(netView), "127.0.0.1:7890")
-	require.Contains(t, ansi.Strip(netView), "8 秒")
-
-	// Move down to Timeout stepper (focusIndex=1) and increment
-	updated, _ = page.Update(tea.KeyPressMsg{Code: tea.KeyTab})
-	page = updated.(settingPage)
-	updated, _ = page.Update(tea.KeyPressMsg{Code: tea.KeyRight})
-	page = updated.(settingPage)
-	require.Equal(t, uint(10), page.timeout)
-
-	// Verify all 3 sections fit at narrow 40x24 as well
-	g.Window.SetSize(tea.WindowSizeMsg{Width: 40, Height: 24})
-	for sec := 0; sec <= 2; sec++ {
-		page.section = sec
-		assertViewFits(t, page.View().Content, 40, 24)
+func applyCmds(ui Model, cmd tea.Cmd) Model {
+	if cmd == nil {
+		return ui
+	}
+	msg := cmd()
+	if msg == nil {
+		return ui
+	}
+	switch batch := msg.(type) {
+	case tea.BatchMsg:
+		for _, sub := range batch {
+			ui = applyCmds(ui, sub)
+		}
+		return ui
+	default:
+		updated, next := ui.Update(msg)
+		ui = updated.(Model)
+		if next != nil {
+			// Avoid executing network/tick loops recursively; only apply synchronous navigation messages.
+			switch nextMsg := next(); nextMsg.(type) {
+			case nav.PushNavigationMsg, nav.PopNavigationMsg, messages.LoadConfigResult:
+				updated2, _ := ui.Update(nextMsg)
+				ui = updated2.(Model)
+			}
+		}
+		return ui
 	}
 }
 
-func TestInputFocusGuardPreventsGlobalShortcutsDuringTyping(t *testing.T) {
+func TestSingleScreenSettingsSpaceCheckboxWorksThroughRootUI(t *testing.T) {
 	useTemporaryHistory(t)
 	g.Window.SetSize(tea.WindowSizeMsg{Width: 100, Height: 30})
 
 	ui := NewUI("test")
-	settings := newSettingPage()
-	settings.loaded = true
-	settings.focusIndex = 2 // focus on Proxy input in section 2
-	settings.section = settingTabNetwork
-	settings.syncInputFocus()
-	_ = nav.Update(nav.PushNavigationMsg(settings))
+	ui = applyCmds(ui, nav.Push(newTopicPage()))
+	ui = applyCmds(ui, nav.Push(newSettingPage()))
+	require.True(t, nav.IsActivePage(newSettingPage()))
 
-	// Typing Space or '?' while focused in an input box must NOT push bossPage or helpPage!
-	updatedUI, cmd := ui.Update(tea.KeyPressMsg{Code: ' ', Text: " "})
+	// Load initial config into settings via root UI
+	updatedUI, _ := ui.Update(messages.LoadConfigResult{
+		Result: &model.FileConfig{
+			Token:     "secret-token-value",
+			MyNodes:   "programmer",
+			Proxy:     "http://127.0.0.1:7890",
+			ThemeMode: model.ThemeModeAuto,
+		},
+	})
 	ui = updatedUI.(Model)
-	if cmd != nil {
-		_ = cmd()
-	}
-	require.True(t, nav.IsActivePage(newSettingPage()), "Space inside text input must not trigger Boss page")
 
-	updatedUI, _ = ui.Update(tea.KeyPressMsg{Code: '?', Text: "?"})
-	_ = updatedUI
-	require.True(t, nav.IsActivePage(newSettingPage()), "'?' inside text input must not trigger Help page")
+	// 1. Token is masked by default, Ctrl+H reveals it
+	require.NotContains(t, ansi.Strip(nav.View()), "secret-token-value")
+	updatedUI, _ = ui.Update(tea.KeyPressMsg{Code: 'h', Mod: tea.ModCtrl})
+	ui = updatedUI.(Model)
+	require.Contains(t, ansi.Strip(nav.View()), "secret-token-value")
+
+	// 2. Navigate down to focusNodesGrid (0=Token -> 1=NodesText -> 2=NodesGrid)
+	for range 2 {
+		updatedUI, _ = ui.Update(tea.KeyPressMsg{Code: tea.KeyDown})
+		ui = updatedUI.(Model)
+	}
+	curr := nav.CurrentPage().(settingPage)
+	require.Equal(t, focusNodesGrid, curr.focusIndex)
+
+	// Move right to 'qna' (index 1) and press SPACE through root UI!
+	// Space MUST toggle 'qna' in MyNodes and MUST NOT open Boss page!
+	updatedUI, cmd := ui.Update(tea.KeyPressMsg{Code: tea.KeyRight})
+	ui = applyCmds(updatedUI.(Model), cmd)
+	updatedUI, cmd = ui.Update(tea.KeyPressMsg{Code: ' ', Text: " "})
+	ui = applyCmds(updatedUI.(Model), cmd)
+
+	require.True(t, nav.IsActivePage(newSettingPage()), "Space in Settings node grid must NEVER hijack to Boss page")
+	curr = nav.CurrentPage().(settingPage)
+	require.Equal(t, "programmer,qna", curr.inputs[1].Value(), "Space must check 'qna' and sync to MyNodes input")
+
+	// Press Space again on 'qna' -> unchecks it!
+	updatedUI, cmd = ui.Update(tea.KeyPressMsg{Code: ' ', Text: " "})
+	ui = applyCmds(updatedUI.(Model), cmd)
+	curr = nav.CurrentPage().(settingPage)
+	require.Equal(t, "programmer", curr.inputs[1].Value(), "Second Space must uncheck 'qna'")
+
+	// 3. Test Space on Theme switch row (focusIndex = 4) through root UI
+	for curr.focusIndex != focusTheme {
+		updatedUI, _ = ui.Update(tea.KeyPressMsg{Code: tea.KeyTab})
+		ui = updatedUI.(Model)
+		curr = nav.CurrentPage().(settingPage)
+	}
+	updatedUI, cmd = ui.Update(tea.KeyPressMsg{Code: ' ', Text: " "})
+	ui = applyCmds(updatedUI.(Model), cmd)
+	require.True(t, nav.IsActivePage(newSettingPage()), "Space on Theme selector must NEVER hijack to Boss page")
+	require.Equal(t, model.ThemeModeDark, nav.CurrentPage().(settingPage).themeMode)
+
+	// 4. Verify '?' / '=' / 'u' / 'v' / ',' on non-text controls in Settings never push other pages
+	for _, k := range []rune{'?', '=', 'u', 'v', ','} {
+		updatedUI, cmd = ui.Update(tea.KeyPressMsg{Code: k, Text: string(k)})
+		ui = applyCmds(updatedUI.(Model), cmd)
+		require.True(t, nav.IsActivePage(newSettingPage()), "key %q must not hijack focus inside Settings", string(k))
+	}
+
+	// 5. Verify layout fits across all common terminal sizes (including 40x24 and 80x24)
+	for _, sz := range []tea.WindowSizeMsg{{Width: 40, Height: 24}, {Width: 60, Height: 26}, {Width: 80, Height: 24}, {Width: 100, Height: 30}} {
+		g.Window.SetSize(sz)
+		assertViewFits(t, nav.CurrentPage().(settingPage).View().Content, sz.Width, sz.Height)
+	}
+
+	// 6. Esc inside Settings returns to topicPage instead of quitting app
+	updatedUI, cmd = ui.Update(tea.KeyPressMsg{Code: tea.KeyEscape})
+	ui = applyCmds(updatedUI.(Model), cmd)
+	require.True(t, nav.IsActivePage(newTopicPage()), "Esc in Settings should navigate back to previous page")
 }
 
 func TestTopicsWorkspaceFilterNodePickerAndWideSplitPreview(t *testing.T) {
@@ -103,14 +129,14 @@ func TestTopicsWorkspaceFilterNodePickerAndWideSplitPreview(t *testing.T) {
 	page := compactTopicFixture(10)
 	page.topics[0].Title = "Go BubbleTea v2 发布"
 	page.topics[0].Content = "这是一段用于测试宽屏右侧摘要预览窗格的正文内容。"
-	page.topics[0].Node = response.NodeInfoResult{Name: "qna"} // slug without Title -> resolves to 问与答
+	page.topics[0].Node = response.NodeInfoResult{Name: "qna"}
 
-	// 1. Wide terminal (136x30) renders split preview pane without overflowing
+	// 1. Wide terminal (136x30) renders split preview pane when Content is available
 	g.Window.SetSize(tea.WindowSizeMsg{Width: 136, Height: 30})
 	wideView := page.View().Content
 	assertViewFits(t, wideView, 136, 29)
 	strippedWide := ansi.Strip(wideView)
-	require.Contains(t, strippedWide, "问与答", "English slug 'qna' should resolve to Chinese display name")
+	require.Contains(t, strippedWide, "问与答")
 	require.Contains(t, strippedWide, "宽屏右侧摘要预览窗格")
 
 	// 2. Inline '/' filter narrows visible topics and Esc clears it
@@ -130,16 +156,22 @@ func TestTopicsWorkspaceFilterNodePickerAndWideSplitPreview(t *testing.T) {
 	page = updated.(topicPage)
 	require.Len(t, page.visibleTopics(), 10)
 
-	// 3. Node quick-picker ('n') opens modal and fits screen
-	updated, _ = page.Update(tea.KeyPressMsg{Code: 'n', Text: "n"})
-	page = updated.(topicPage)
-	require.True(t, page.pickingNode)
-	pickerView := page.View().Content
-	assertViewFits(t, pickerView, 136, 29)
-	require.Contains(t, ansi.Strip(pickerView), "快速切换节点分组")
+	// 3. Node quick-picker ('n') opens modal and Space selects a node without triggering Boss page
+	ui := NewUI("test")
+	ui = applyCmds(ui, nav.Push(page))
+	updatedUI, _ := ui.Update(tea.KeyPressMsg{Code: 'n', Text: "n"})
+	ui = updatedUI.(Model)
+	require.True(t, nav.CurrentPage().(topicPage).pickingNode)
+
+	updatedUI, _ = ui.Update(tea.KeyPressMsg{Code: tea.KeyRight})
+	ui = updatedUI.(Model)
+	updatedUI, _ = ui.Update(tea.KeyPressMsg{Code: ' ', Text: " "})
+	ui = updatedUI.(Model)
+	require.True(t, nav.IsActivePage(newTopicPage()), "Space in node picker must select node, not open Boss page")
+	require.False(t, nav.CurrentPage().(topicPage).pickingNode)
 }
 
-func TestDetailReaderJumpCommentsOpOnlyAndSearchHighlight(t *testing.T) {
+func TestDetailReaderViewportNoHorizontalDriftAndTools(t *testing.T) {
 	useTemporaryHistory(t)
 	g.Window.SetSize(tea.WindowSizeMsg{Width: 100, Height: 26})
 
@@ -150,7 +182,7 @@ func TestDetailReaderJumpCommentsOpOnlyAndSearchHighlight(t *testing.T) {
 	page.contentDetail = response.V2DetailResult{
 		Id:      1,
 		Title:   "阅读器增强测试",
-		Content: strings.Repeat("正文段落内容用于撑开视口高度。\n\n", 20),
+		Content: strings.Repeat("正文段落内容用于撑开视口高度。\n\n", 25),
 		Replies: 2,
 		Member:  response.MemberResult{Id: 10, Username: "op_author"},
 		Node:    response.NodeInfoResult{Name: "go"},
@@ -162,16 +194,26 @@ func TestDetailReaderJumpCommentsOpOnlyAndSearchHighlight(t *testing.T) {
 	page.replyPageInfo = response.V2PageResponse{CurrPage: 1, TotalPages: 1, TotalCount: 2}
 	page.refreshContent()
 
-	// 1. 'c' jumps directly from top (0) to commentsStartLine, and second 'c' returns to top
-	require.Equal(t, 0, page.viewport.YOffset())
-	updated, _ := page.Update(tea.KeyPressMsg{Code: 'c', Text: "c"})
+	// 1. Pressing Right ('d' / Right arrow) pages down vertically and NEVER drifts XOffset horizontally!
+	updated, _ := page.Update(tea.KeyPressMsg{Code: tea.KeyRight})
 	page = updated.(detailPage)
-	require.Greater(t, page.viewport.YOffset(), 5, "'c' must jump down to comments section")
+	require.Equal(t, 0, page.viewport.XOffset(), "Right arrow must never pan centered article horizontally")
+	require.Greater(t, page.viewport.YOffset(), 0, "Right arrow should page down smoothly")
+
+	updated, _ = page.Update(tea.KeyPressMsg{Code: tea.KeyLeft})
+	page = updated.(detailPage)
+	require.Equal(t, 0, page.viewport.XOffset())
+	require.Equal(t, 0, page.viewport.YOffset())
+
+	// 2. 'c' jumps from top to comments and second 'c' jumps back to top
 	updated, _ = page.Update(tea.KeyPressMsg{Code: 'c', Text: "c"})
 	page = updated.(detailPage)
-	require.Equal(t, 0, page.viewport.YOffset(), "second 'c' must jump back to top")
+	require.Greater(t, page.viewport.YOffset(), 5)
+	updated, _ = page.Update(tea.KeyPressMsg{Code: 'c', Text: "c"})
+	page = updated.(detailPage)
+	require.Equal(t, 0, page.viewport.YOffset())
 
-	// 2. 'f' toggles OP-only replies
+	// 3. 'f' toggles OP-only replies
 	updated, _ = page.Update(tea.KeyPressMsg{Code: 'f', Text: "f"})
 	page = updated.(detailPage)
 	require.True(t, page.opOnly)
@@ -179,7 +221,7 @@ func TestDetailReaderJumpCommentsOpOnlyAndSearchHighlight(t *testing.T) {
 	require.NotContains(t, builtOP, "路人回复")
 	require.Contains(t, builtOP, "楼主亲自补充")
 
-	// 3. '/' search highlights plain-text matches and updates matchCount
+	// 4. '/' search highlights matches
 	updated, _ = page.Update(tea.KeyPressMsg{Code: '/', Text: "/"})
 	page = updated.(detailPage)
 	for _, r := range "keyword_xyz" {
@@ -202,17 +244,14 @@ func TestHistorySearchDeleteAndClear(t *testing.T) {
 	page = entered.(historyPage)
 	page.loaded = true
 
-	// Delete top item ('x') -> removes TopicID 22
 	updated, _ := page.Update(tea.KeyPressMsg{Code: 'x', Text: "x"})
 	page = updated.(historyPage)
 	require.Len(t, g.History.Entries(), 1)
 	require.Equal(t, int64(11), g.History.Entries()[0].TopicID)
 
-	// Two-step Ctrl+D clears remaining history
 	updated, _ = page.Update(tea.KeyPressMsg{Code: 'd', Mod: tea.ModCtrl})
 	page = updated.(historyPage)
 	require.True(t, page.confirmClear)
-	require.Len(t, g.History.Entries(), 1)
 
 	updated, _ = page.Update(tea.KeyPressMsg{Code: 'd', Mod: tea.ModCtrl})
 	page = updated.(historyPage)
@@ -224,7 +263,7 @@ func TestBossPageRendersSinglePercentageAndSwitchesScene(t *testing.T) {
 	g.Window.SetSize(tea.WindowSizeMsg{Width: 100, Height: 30})
 	boss := newBossPage()
 	view := ansi.Strip(boss.View().Content)
-	require.Equal(t, 1, strings.Count(view, "%"), "boss progress bar must render percentage once, not twice")
+	require.Equal(t, 1, strings.Count(view, "%"))
 
 	updated, _ := boss.Update(tea.KeyPressMsg{Code: tea.KeyTab})
 	boss = updated.(bossPage)

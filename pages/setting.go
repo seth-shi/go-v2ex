@@ -11,7 +11,6 @@ import (
 	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
-	"github.com/muesli/reflow/wrap"
 	"github.com/pkg/browser"
 	"github.com/samber/lo"
 	"github.com/seth-shi/go-v2ex/v2/api"
@@ -29,10 +28,32 @@ const (
 	tokenSettingsURL = "https://www.v2ex.com/settings/tokens"
 	nodeDirectoryURL = "https://www.v2ex.com/planes"
 
-	settingTabAccount = 0
-	settingTabNodes   = 1
-	settingTabNetwork = 2
+	focusToken     = 0
+	focusNodesText = 1
+	focusNodesGrid = 2
+	focusProxy     = 3
+	focusTheme     = 4
+	focusSave      = 5
 )
+
+// Curated top 15 high-frequency V2EX nodes for one-screen inline toggling.
+var quickPickNodes = []g.PresetNodeOption{
+	{Key: "programmer", Title: "程序员"},
+	{Key: "qna", Title: "问与答"},
+	{Key: "create", Title: "分享创造"},
+	{Key: "share", Title: "分享发现"},
+	{Key: "jobs", Title: "酷工作"},
+	{Key: "career", Title: "职场话题"},
+	{Key: "go", Title: "Go"},
+	{Key: "ai", Title: "人工智能"},
+	{Key: "openai", Title: "OpenAI"},
+	{Key: "python", Title: "Python"},
+	{Key: "linux", Title: "Linux"},
+	{Key: "macos", Title: "macOS"},
+	{Key: "apple", Title: "Apple"},
+	{Key: "ideas", Title: "奇思妙想"},
+	{Key: "bb", Title: "宽带症候群"},
+}
 
 var (
 	focusedStyle = lipgloss.NewStyle().Foreground(styles.Theme.Accent)
@@ -46,17 +67,12 @@ var (
 )
 
 type settingPage struct {
-	section      int
 	focusIndex   int
 	nodeCursor   int
 	inputs       []textinput.Model // [0]=Token, [1]=MyNodes, [2]=Proxy
 	revealToken  bool
-	timeout      uint
 	themeMode    string
-	showMode     int
-	splitPreview bool
 	loaded       bool
-	dirty        bool
 	verifying    bool
 	verifyStatus string
 	verifyErr    bool
@@ -65,10 +81,10 @@ type settingPage struct {
 func newInputStyles() textinput.Styles {
 	s := textinput.DefaultStyles(styles.IsDarkBackground())
 	s.Focused.Prompt = focusedStyle
-	s.Focused.Text = focusedStyle
+	s.Focused.Text = lipgloss.NewStyle().Foreground(styles.Theme.Text)
 	s.Focused.Placeholder = blurredStyle
 	s.Blurred.Prompt = noStyle
-	s.Blurred.Text = noStyle
+	s.Blurred.Text = lipgloss.NewStyle().Foreground(styles.Theme.Text)
 	s.Blurred.Placeholder = blurredStyle
 	s.Cursor.Color = styles.Theme.Accent
 	return s
@@ -76,11 +92,8 @@ func newInputStyles() textinput.Styles {
 
 func newSettingPage() settingPage {
 	m := settingPage{
-		inputs:       make([]textinput.Model, 3),
-		timeout:      5,
-		themeMode:    model.ThemeModeAuto,
-		showMode:     consts.ShowModeAll,
-		splitPreview: true,
+		inputs:    make([]textinput.Model, 3),
+		themeMode: model.ThemeModeAuto,
 	}
 
 	inputStyles := newInputStyles()
@@ -92,14 +105,14 @@ func newSettingPage() settingPage {
 
 		switch i {
 		case 0:
-			t.Placeholder = "粘贴 V2EX Personal Access Token（可选）"
+			t.Placeholder = "可选，不填也能匿名浏览公开主题"
 			t.EchoMode = textinput.EchoPassword
 			t.EchoCharacter = '•'
 			t.Focus()
 		case 1:
-			t.Placeholder = "programmer,qna,jobs,go"
+			t.Placeholder = "例如 programmer,qna,go（也可在下方按空格勾选）"
 		case 2:
-			t.Placeholder = "留空使用系统环境 · 例 http://127.0.0.1:7890 或 socks5://127.0.0.1:1080"
+			t.Placeholder = "可选，例 http://127.0.0.1:7890 或 socks5://127.0.0.1:1080"
 		}
 
 		m.inputs[i] = t
@@ -112,18 +125,14 @@ func (m settingPage) WindowTitle() string {
 	return "Go V2EX · 偏好设置"
 }
 
+// CapturesInput always returns true while on settingPage so global single-key
+// shortcuts (Space, ?, =, u, v, ,) never hijack controls on the settings form.
 func (m settingPage) CapturesInput() bool {
-	if m.section == settingTabAccount && (m.focusIndex == 0 || m.focusIndex == 1) {
-		return true
-	}
-	if m.section == settingTabNetwork && m.focusIndex == 0 {
-		return true
-	}
-	return false
+	return true
 }
 
 func (m settingPage) InterceptEscape() bool {
-	return true
+	return false
 }
 
 func (m settingPage) Init() tea.Cmd {
@@ -146,47 +155,26 @@ func (m settingPage) OnLeaving() (tea.Model, tea.Cmd) {
 	g.Session.HideFooter.Store(false)
 	consts.AppKeyMap.UpgradeApp.SetEnabled(true)
 	consts.AppKeyMap.KeyQ.SetEnabled(true)
-	// Restore saved theme if user previewed an unsaved theme and exited without saving.
 	styles.ApplyThemeMode(g.Config.Get().EffectiveThemeMode())
 	return m, nil
 }
 
 func (m *settingPage) syncInputFocus() tea.Cmd {
 	var cmds []tea.Cmd
+	focusToInput := map[int]int{
+		focusToken:     0,
+		focusNodesText: 1,
+		focusProxy:     2,
+	}
+	activeInput, isTextInput := focusToInput[m.focusIndex]
 	for i := range m.inputs {
-		shouldFocus := (m.section == settingTabAccount && i == m.focusIndex && (i == 0 || i == 1)) ||
-			(m.section == settingTabNetwork && i == 2 && m.focusIndex == 0)
-		if shouldFocus {
+		if isTextInput && i == activeInput {
 			cmds = append(cmds, m.inputs[i].Focus())
 		} else {
 			m.inputs[i].Blur()
 		}
 	}
 	return tea.Batch(cmds...)
-}
-
-func (m settingPage) maxFocusForSection() int {
-	switch m.section {
-	case settingTabAccount:
-		return 2 // 0=Token, 1=MyNodes, 2=Save/Verify bar
-	case settingTabNodes:
-		return 1 // 0=Node grid, 1=Save bar
-	case settingTabNetwork:
-		return 5 // 0=Proxy, 1=Timeout, 2=Theme, 3=ShowMode, 4=SplitPreview, 5=Save bar
-	default:
-		return 2
-	}
-}
-
-func (m *settingPage) switchSection(next int) tea.Cmd {
-	if next < 0 {
-		next = 2
-	} else if next > 2 {
-		next = 0
-	}
-	m.section = next
-	m.focusIndex = 0
-	return m.syncInputFocus()
 }
 
 func (m settingPage) parsedNodes() []string {
@@ -204,7 +192,7 @@ func (m settingPage) parsedNodes() []string {
 	return result
 }
 
-func (m *settingPage) togglePresetNode(slug string) {
+func (m *settingPage) toggleQuickNode(slug string) {
 	slug = strings.ToLower(strings.TrimSpace(slug))
 	if slug == "" {
 		return
@@ -216,7 +204,18 @@ func (m *settingPage) togglePresetNode(slug string) {
 		nodes = append(nodes, slug)
 	}
 	m.inputs[1].SetValue(strings.Join(nodes, ","))
-	m.dirty = true
+}
+
+func (m settingPage) gridColumns() int {
+	w, _ := g.Window.GetSize()
+	switch {
+	case w >= 82:
+		return 5
+	case w >= 56:
+		return 3
+	default:
+		return 2
+	}
 }
 
 func (m settingPage) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
@@ -229,17 +228,13 @@ func (m settingPage) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 	case messages.LoadConfigResult:
 		m.loaded = true
-		m.dirty = false
 		conf := msg.Result
 		m.inputs[0].SetValue(conf.Token)
 		m.inputs[1].SetValue(conf.MyNodes)
 		m.inputs[2].SetValue(conf.Proxy)
-		m.timeout = conf.EffectiveTimeout()
 		m.themeMode = conf.EffectiveThemeMode()
-		m.showMode = conf.ShowMode
-		m.splitPreview = conf.EnableSplitPreview()
 		if me := g.Me.Get(); me.Username != "" && strings.TrimSpace(conf.Token) != "" {
-			m.verifyStatus = fmt.Sprintf("✓ 已连接 @%s", me.Username)
+			m.verifyStatus = fmt.Sprintf("✓ @%s", me.Username)
 			m.verifyErr = false
 		}
 		return m, m.syncInputFocus()
@@ -247,22 +242,22 @@ func (m settingPage) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.verifying = false
 		if msg.Err != nil {
 			m.verifyErr = true
-			m.verifyStatus = "✗ " + cleanLine(msg.Err.Error())
+			m.verifyStatus = "✗ 验证失败"
 			return m, commands.AlertError(msg.Err)
 		}
 		m.verifyErr = false
 		user := msg.Username
-		if user == "" {
-			user = "有效令牌"
-		} else {
+		if user != "" {
 			user = "@" + user
+		} else {
+			user = "有效令牌"
 		}
 		if msg.DaysLeft >= 0 {
-			m.verifyStatus = fmt.Sprintf("✓ 已认证 %s · 剩余 %d 天", user, msg.DaysLeft)
+			m.verifyStatus = fmt.Sprintf("✓ %s (%d天)", user, msg.DaysLeft)
 		} else {
-			m.verifyStatus = fmt.Sprintf("✓ 已认证 %s", user)
+			m.verifyStatus = "✓ " + user
 		}
-		return m, commands.AlertInfo("令牌验证通过 " + user)
+		return m, commands.AlertInfo("令牌有效 " + user)
 	case tea.KeyPressMsg:
 		if key.Matches(msg, consts.AppKeyMap.F1) {
 			return m, func() tea.Msg {
@@ -271,20 +266,10 @@ func (m settingPage) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 
 		switch msg.String() {
-		case "esc":
+		case "esc", "`":
 			return m, nav.Back()
 		case "ctrl+s":
-			return m, m.saveSettings()
-		case "f2", "ctrl+right", "alt+right":
-			return m, m.switchSection(m.section + 1)
-		case "shift+f2", "ctrl+left", "alt+left":
-			return m, m.switchSection(m.section - 1)
-		case "alt+1":
-			return m, m.switchSection(settingTabAccount)
-		case "alt+2":
-			return m, m.switchSection(settingTabNodes)
-		case "alt+3":
-			return m, m.switchSection(settingTabNetwork)
+			return m, m.saveAndExit()
 		case "ctrl+h":
 			m.revealToken = !m.revealToken
 			if m.revealToken {
@@ -297,137 +282,100 @@ func (m settingPage) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			if !m.verifying {
 				m.verifying = true
 				m.verifyErr = false
-				m.verifyStatus = "正在验证令牌…"
-				return m, api.VerifyCredentials(context.Background(), m.inputs[0].Value(), m.inputs[2].Value(), m.timeout)
+				m.verifyStatus = "验证中…"
+				return m, api.VerifyCredentials(context.Background(), m.inputs[0].Value(), m.inputs[2].Value(), g.Config.Get().EffectiveTimeout())
 			}
 			return m, nil
 		}
 
-		// When not typing inside a text input, allow '1'/'2'/'3' or 'q' quick actions.
-		if !m.CapturesInput() {
-			switch msg.String() {
-			case "1":
-				return m, m.switchSection(settingTabAccount)
-			case "2":
-				return m, m.switchSection(settingTabNodes)
-			case "3":
-				return m, m.switchSection(settingTabNetwork)
-			case "q":
-				return m, nav.Back()
-			}
-		}
-
-		// Section-specific interactive controls before generic Tab focus cycling.
-		if m.section == settingTabNodes && m.focusIndex == 0 {
-			cols := 3
-			w, _ := g.Window.GetSize()
-			if w < 64 {
-				cols = 2
-			}
+		// 1. Popular node checkbox grid navigation & Space toggling
+		if m.focusIndex == focusNodesGrid {
+			cols := m.gridColumns()
+			total := len(quickPickNodes)
 			switch msg.String() {
 			case "left", "h":
-				m.nodeCursor = (m.nodeCursor - 1 + len(g.PresetNodes)) % len(g.PresetNodes)
+				m.nodeCursor = (m.nodeCursor - 1 + total) % total
 				return m, nil
 			case "right", "l":
-				m.nodeCursor = (m.nodeCursor + 1) % len(g.PresetNodes)
+				m.nodeCursor = (m.nodeCursor + 1) % total
 				return m, nil
 			case "up", "k":
 				if m.nodeCursor-cols >= 0 {
 					m.nodeCursor -= cols
 					return m, nil
 				}
+				// Top edge of grid -> flow naturally up to MyNodes input
+				m.focusIndex = focusNodesText
+				return m, m.syncInputFocus()
 			case "down", "j":
-				if m.nodeCursor+cols < len(g.PresetNodes) {
+				if m.nodeCursor+cols < total {
 					m.nodeCursor += cols
 					return m, nil
 				}
+				// Bottom edge of grid -> flow naturally down to Proxy input
+				m.focusIndex = focusProxy
+				return m, m.syncInputFocus()
 			case "space", "enter":
-				if m.nodeCursor >= 0 && m.nodeCursor < len(g.PresetNodes) {
-					m.togglePresetNode(g.PresetNodes[m.nodeCursor].Key)
+				if m.nodeCursor >= 0 && m.nodeCursor < total {
+					m.toggleQuickNode(quickPickNodes[m.nodeCursor].Key)
 				}
 				return m, nil
+			case "q":
+				return m, nav.Back()
 			}
 		}
 
-		if m.section == settingTabNetwork && m.focusIndex >= 1 && m.focusIndex <= 4 {
+		// 2. Theme selector row (Left / Right / Space cycles Auto -> Dark -> Light)
+		if m.focusIndex == focusTheme {
 			switch msg.String() {
 			case "left", "h", "right", "l", "space":
 				dir := 1
 				if msg.String() == "left" || msg.String() == "h" {
 					dir = -1
 				}
-				m.dirty = true
-				switch m.focusIndex {
-				case 1: // Timeout
-					steps := []uint{2, 3, 5, 8, 10, 15, 20, 30, 60}
-					idx := slices.Index(steps, m.timeout)
-					if idx < 0 {
-						idx = 2
-					}
-					idx = (idx + dir + len(steps)) % len(steps)
-					m.timeout = steps[idx]
-				case 2: // ThemeMode
-					modes := []string{model.ThemeModeAuto, model.ThemeModeDark, model.ThemeModeLight}
-					idx := slices.Index(modes, m.themeMode)
-					if idx < 0 {
-						idx = 0
-					}
-					idx = (idx + dir + len(modes)) % len(modes)
-					m.themeMode = modes[idx]
-					styles.ApplyThemeMode(m.themeMode)
-				case 3: // ShowMode
-					m.showMode = (m.showMode + dir + 3) % 3
-				case 4: // SplitPreview
-					m.splitPreview = !m.splitPreview
+				modes := []string{model.ThemeModeAuto, model.ThemeModeDark, model.ThemeModeLight}
+				idx := slices.Index(modes, m.themeMode)
+				if idx < 0 {
+					idx = 0
 				}
+				idx = (idx + dir + len(modes)) % len(modes)
+				m.themeMode = modes[idx]
+				styles.ApplyThemeMode(m.themeMode)
 				return m, nil
+			case "q":
+				return m, nav.Back()
 			}
 		}
 
-		// Save bar horizontal tab switch or Enter confirm.
-		maxFocus := m.maxFocusForSection()
-		if m.focusIndex == maxFocus {
+		// 3. Save button row
+		if m.focusIndex == focusSave {
 			switch msg.String() {
-			case "left", "h":
-				return m, m.switchSection(m.section - 1)
-			case "right", "l":
-				return m, m.switchSection(m.section + 1)
+			case "enter", "space":
+				return m, m.saveAndExit()
+			case "q":
+				return m, nav.Back()
 			}
 		}
 
+		// 4. Vertical focus movement across the 6 form items
 		switch msg.String() {
 		case "tab", "shift+tab", "enter", "up", "down":
 			s := msg.String()
-			if s == "enter" {
-				if m.focusIndex == maxFocus {
-					return m, m.saveSettings()
-				}
-			}
-
 			if s == "up" || s == "shift+tab" {
 				m.focusIndex--
 			} else {
 				m.focusIndex++
 			}
-
-			if m.focusIndex > maxFocus {
-				m.focusIndex = 0
-			} else if m.focusIndex < 0 {
-				m.focusIndex = maxFocus
+			if m.focusIndex > focusSave {
+				m.focusIndex = focusToken
+			} else if m.focusIndex < focusToken {
+				m.focusIndex = focusSave
 			}
-
 			return m, m.syncInputFocus()
 		}
 	}
 
-	// Track modifications on active text inputs.
-	prev0, prev1, prev2 := m.inputs[0].Value(), m.inputs[1].Value(), m.inputs[2].Value()
-	cmd := m.updateInputs(msg)
-	if m.inputs[0].Value() != prev0 || m.inputs[1].Value() != prev1 || m.inputs[2].Value() != prev2 {
-		m.dirty = true
-	}
-
-	return m, cmd
+	return m, m.updateInputs(msg)
 }
 
 func (m *settingPage) updateInputs(msg tea.Msg) tea.Cmd {
@@ -440,17 +388,13 @@ func (m *settingPage) updateInputs(msg tea.Msg) tea.Cmd {
 	return tea.Batch(cmds...)
 }
 
-func (m *settingPage) saveSettings() tea.Cmd {
+func (m *settingPage) saveAndExit() tea.Cmd {
 	var (
-		token        = strings.TrimSpace(lo.NthOrEmpty(m.inputs, 0).Value())
-		myNodes      = strings.TrimSpace(lo.NthOrEmpty(m.inputs, 1).Value())
-		proxy        = strings.TrimSpace(lo.NthOrEmpty(m.inputs, 2).Value())
-		timeout      = m.timeout
-		themeMode    = m.themeMode
-		showMode     = m.showMode
-		splitPreview = m.splitPreview
+		token     = strings.TrimSpace(lo.NthOrEmpty(m.inputs, 0).Value())
+		myNodes   = strings.TrimSpace(lo.NthOrEmpty(m.inputs, 1).Value())
+		proxy     = strings.TrimSpace(lo.NthOrEmpty(m.inputs, 2).Value())
+		themeMode = m.themeMode
 	)
-	m.dirty = false
 
 	saveCmd := func() tea.Msg {
 		err := g.Config.Save(
@@ -458,10 +402,7 @@ func (m *settingPage) saveSettings() tea.Cmd {
 				conf.Token = token
 				conf.MyNodes = myNodes
 				conf.Proxy = proxy
-				conf.Timeout = timeout
 				conf.ThemeMode = themeMode
-				conf.ShowMode = showMode
-				conf.SetSplitPreview(splitPreview)
 			},
 		)
 		if err == nil {
@@ -470,19 +411,17 @@ func (m *settingPage) saveSettings() tea.Cmd {
 			api.SetUpHttpClient(latest)
 			pkg.SetUpImageHttpClient(latest)
 		}
-		return messages.ErrorOrToast(err, "配置已保存并立即生效")
+		return messages.ErrorOrToast(err, "设置已保存")
 	}
 
+	cmds := []tea.Cmd{saveCmd, nav.Back()}
 	if token != "" {
-		return tea.Sequence(
-			saveCmd,
-			tea.Batch(
-				commands.LoadingGetToken.Run(api.V2ex.GetToken(context.Background())),
-				commands.LoadingMe.Run(api.V2ex.Me(context.Background())),
-			),
-		)
+		cmds = append(cmds, tea.Batch(
+			commands.LoadingGetToken.Run(api.V2ex.GetToken(context.Background())),
+			commands.LoadingMe.Run(api.V2ex.Me(context.Background())),
+		))
 	}
-	return saveCmd
+	return tea.Sequence(cmds...)
 }
 
 func (m settingPage) View() tea.View {
@@ -491,326 +430,202 @@ func (m settingPage) View() tea.View {
 		return tea.NewView(loadingView("载入配置中..."))
 	}
 
-	panelWidth := min(max(w-4, 34), 86)
+	panelWidth := min(max(w-4, 34), 84)
 	innerWidth := max(panelWidth-6, 26)
-	compact := h < 28 || w < 58
+	compact := h < 26 || w < 56
 	inputWidth := max(innerWidth-4, 14)
 	for i := range m.inputs {
 		m.inputs[i].SetWidth(inputWidth)
 	}
 
-	// Header & Section Tabs
-	dirtyBadge := ""
-	if m.dirty {
-		dirtyBadge = lipgloss.NewStyle().Foreground(styles.Theme.Warning).Bold(true).Render("● 未保存")
-	} else {
-		dirtyBadge = styles.Meta.Render("F2 / Ctrl+←→ 切页签")
+	// Title row
+	headerRight := styles.Meta.Render("Ctrl+S 保存 · Esc 返回")
+	if compact {
+		headerRight = styles.Meta.Render("Esc 返回")
 	}
-	titleLine := joinEdges(styles.Title.Render("◆ 偏好设置"), dirtyBadge, innerWidth)
-	tabsLine := m.renderSectionTabs(innerWidth, compact)
+	header := joinEdges(styles.Active.Bold(true).Render("◆ ")+styles.Title.Render("偏好设置"), headerRight, innerWidth)
+	divider := styles.Divider.Render(strings.Repeat("─", innerWidth))
+
+	// 1. Token field
+	maskLabel := "Ctrl+H 显示"
+	if m.revealToken {
+		maskLabel = "Ctrl+H 隐藏"
+	}
+	tokenRight := terminalLink(tokenSettingsURL, "创建令牌 ↗")
+	if m.verifyStatus != "" {
+		stStyle := lipgloss.NewStyle().Foreground(styles.Theme.Success)
+		if m.verifyErr {
+			stStyle = styles.Err
+		}
+		tokenRight = stStyle.Render(m.verifyStatus) + " · " + tokenRight
+	} else if !compact {
+		tokenRight = styles.Meta.Render(maskLabel+" · Ctrl+Y 验证 · ") + tokenRight
+	}
+	tokenRow := renderCompactInputField("认证令牌", tokenRight, m.inputs[0].View(), m.focusIndex == focusToken, innerWidth)
+
+	// 2. MyNodes text input + inline checkbox grid
+	nodesCount := len(m.parsedNodes())
+	nodeLinkLabel := "查看全部节点 ↗"
+	nodeRight := styles.Meta.Render(fmt.Sprintf("已选 %d · ", nodesCount)) + terminalLink(nodeDirectoryURL, nodeLinkLabel)
+	if compact && innerWidth < 38 {
+		nodeRight = terminalLink(nodeDirectoryURL, nodeLinkLabel)
+	}
+	nodesInputRow := renderCompactInputField("我的节点", nodeRight, m.inputs[1].View(), m.focusIndex == focusNodesText, innerWidth)
+	nodesGrid := m.renderQuickNodeGrid(innerWidth, h)
+
+	// 3. Proxy field
+	proxyRight := styles.Meta.Render("可选 · http / socks5")
+	if compact {
+		proxyRight = ""
+	}
+	proxyRow := renderCompactInputField("网络代理", proxyRight, m.inputs[2].View(), m.focusIndex == focusProxy, innerWidth)
+
+	// 4. Theme row
+	themeLabels := map[string]string{
+		model.ThemeModeAuto:  "跟随终端",
+		model.ThemeModeDark:  "深色主题",
+		model.ThemeModeLight: "浅色主题",
+	}
+	themeRow := renderInlineSwitchRow("界面主题", themeLabels[m.themeMode], m.focusIndex == focusTheme, innerWidth)
+
+	// 5. Save button & footer
+	btnStyle := lipgloss.NewStyle().Foreground(styles.Theme.Text).Background(styles.Theme.SurfaceElevated).Padding(0, 2).Bold(true)
+	if m.focusIndex == focusSave {
+		btnStyle = lipgloss.NewStyle().Foreground(styles.Theme.OnAccent).Background(styles.Theme.Accent).Padding(0, 2).Bold(true)
+	}
+	saveBtn := btnStyle.Render("保存并返回")
+	footerHint := styles.Meta.Render("↑↓/Tab 切换 · 空格勾选 · F1 配置文件")
+	if compact {
+		footerHint = styles.Meta.Render("空格勾选 · ` 返回")
+	}
+	footer := joinEdges(saveBtn, footerHint, innerWidth)
 
 	var body string
-	switch m.section {
-	case settingTabNodes:
-		body = m.renderNodesPoolSection(innerWidth, h, compact)
-	case settingTabNetwork:
-		body = m.renderNetworkSection(innerWidth, compact)
-	default:
-		body = m.renderAccountSection(innerWidth, compact)
-	}
-
-	maxFocus := m.maxFocusForSection()
-	footerBar := m.renderActionFooter(innerWidth, m.focusIndex == maxFocus, compact)
-
-	var sections []string
 	if compact {
-		sections = []string{titleLine, tabsLine, body, footerBar}
+		body = lipgloss.JoinVertical(lipgloss.Left,
+			header,
+			tokenRow,
+			nodesInputRow,
+			nodesGrid,
+			proxyRow,
+			themeRow,
+			footer,
+		)
 	} else {
-		pathText := styles.Meta.Render(ansi.TruncateWc("配置文件: "+model.ConfigPath(), innerWidth, "…"))
-		sections = []string{titleLine, tabsLine, "", body, "", footerBar, pathText}
+		body = lipgloss.JoinVertical(lipgloss.Left,
+			header,
+			divider,
+			tokenRow,
+			"",
+			nodesInputRow,
+			nodesGrid,
+			"",
+			proxyRow,
+			"",
+			themeRow,
+			divider,
+			footer,
+		)
 	}
 
-	cardContent := lipgloss.JoinVertical(lipgloss.Left, sections...)
-	if w < 44 || h < 25 {
-		// Ultra-compact terminal fallback without outer border frame so 40x24 fits cleanly.
-		plain := lipgloss.NewStyle().Width(min(max(w-2, 1), panelWidth)).Render(cardContent)
+	if w < 44 || h < 24 {
+		plain := lipgloss.NewStyle().Width(min(max(w-2, 1), panelWidth)).Render(body)
 		return tea.NewView(fitPage(lipgloss.Place(max(w, 1), max(h, 1), lipgloss.Center, lipgloss.Center, plain), max(w, 1), max(h, 1)))
 	}
 
+	vPad := 1
+	if h < 27 {
+		vPad = 0
+	}
 	card := lipgloss.NewStyle().
 		Border(lipgloss.RoundedBorder()).
 		BorderForeground(styles.Theme.Subtle).
-		Padding(0, 2).
+		Padding(vPad, 2).
 		Width(panelWidth).
-		Render(cardContent)
+		Render(body)
 	return tea.NewView(fitPage(lipgloss.Place(max(w, 1), max(h, 1), lipgloss.Center, lipgloss.Center, card), max(w, 1), max(h, 1)))
 }
 
-func (m settingPage) renderSectionTabs(width int, compact bool) string {
-	labels := []string{"1 连接与订阅", "2 热门节点池", "3 网络与外观"}
-	if compact {
-		labels = []string{"1 连接", "2 节点池", "3 外观/代理"}
+func renderCompactInputField(title, rightInfo, inputView string, active bool, width int) string {
+	marker := styles.Meta.Render("○")
+	barChar := styles.Divider.Render("▎")
+	if active {
+		marker = styles.Active.Render("●")
+		barChar = styles.Active.Bold(true).Render("▎")
 	}
-	var rendered []string
-	for i, label := range labels {
-		if i == m.section {
-			rendered = append(rendered, styles.PillActive.Render(label))
-		} else {
-			rendered = append(rendered, styles.PillMuted.Render(label))
-		}
+	left := marker + " " + styles.Title.Render(title)
+	heading := left
+	if rightInfo != "" {
+		heading = joinEdges(left, rightInfo, width)
 	}
-	row := ansi.TruncateWc(strings.Join(rendered, " "), width, "…")
-	if compact {
-		return row
-	}
-	return row + "\n" + styles.Divider.Render(strings.Repeat("─", width))
+	inputBar := lipgloss.NewStyle().
+		Background(styles.Theme.SurfaceElevated).
+		Width(max(width, 10)).
+		Render(barChar + " " + inputView)
+	return heading + "\n" + inputBar
 }
 
-func (m settingPage) renderAccountSection(width int, compact bool) string {
-	maskHint := "Ctrl+H 显示"
-	if m.revealToken {
-		maskHint = "Ctrl+H 隐藏"
-	}
-	statusText := m.verifyStatus
-	if statusText == "" {
-		if strings.TrimSpace(m.inputs[0].Value()) == "" {
-			statusText = "匿名模式（公开浏览）"
-		} else {
-			statusText = "Ctrl+Y 在线验证"
-		}
-	}
-	statusStyle := styles.Meta
-	if m.verifyErr {
-		statusStyle = styles.Err
-	} else if strings.HasPrefix(statusText, "✓") {
-		statusStyle = lipgloss.NewStyle().Foreground(styles.Theme.Success)
-	}
-
-	tokenHelp := terminalLink(tokenSettingsURL, "前往 v2ex.com/settings/tokens 创建令牌 ↗") + "  " + styles.Meta.Render("("+maskHint+" · Ctrl+Y 验证)")
-	if compact {
-		tokenHelp = terminalLink(tokenSettingsURL, "在 v2ex.com/settings/tokens 创建令牌 ↗")
-		if width < 44 {
-			tokenHelp = terminalLink(tokenSettingsURL, "创建令牌 ↗")
-		}
-	}
-	tokenField := settingFieldWithRight(
-		"认证令牌",
-		statusStyle.Render(ansi.TruncateWc(statusText, max(width/2, 12), "…")),
-		tokenHelp,
-		m.inputs[0].View(),
-		m.focusIndex == 0,
-		width,
-	)
-
-	nodes := m.parsedNodes()
-	nodeBadge := styles.Meta.Render(fmt.Sprintf("已订 %d 个 · F2 节点池勾选", len(nodes)))
-	var nodeDesc string
-	if compact {
-		nodeLink := terminalLink(nodeDirectoryURL, "前往 v2ex.com/planes 查看全部节点 ↗")
-		if width < 44 {
-			nodeLink = terminalLink(nodeDirectoryURL, "查看全部节点 ↗")
-		}
-		nodeDesc = wrap.String("英文逗号分隔，如 programmer,qna", max(width-2, 16)) + "\n" + nodeLink
-	} else {
-		chips := renderNodeChipsPreview(nodes, width)
-		nodeDesc = chips + "\n" + terminalLink(nodeDirectoryURL, "前往 v2ex.com/planes 查看全部节点 ↗")
-	}
-	nodeField := settingFieldWithRight(
-		"我的节点",
-		nodeBadge,
-		nodeDesc,
-		m.inputs[1].View(),
-		m.focusIndex == 1,
-		width,
-	)
-
-	if compact {
-		return tokenField + "\n" + nodeField
-	}
-	return tokenField + "\n\n" + nodeField
-}
-
-func renderNodeChipsPreview(nodes []string, width int) string {
-	if len(nodes) == 0 {
-		return styles.Meta.Render("尚未自定义节点，默认聚合程序员/问与答/分享创造等热门节点")
-	}
-	var chips []string
-	used := 0
-	for i, slug := range nodes {
-		label := "[" + g.NodeDisplayName(slug) + "]"
-		w := lipgloss.Width(label) + 1
-		if used+w > width-10 {
-			chips = append(chips, styles.Meta.Render(fmt.Sprintf("+%d", len(nodes)-i)))
-			break
-		}
-		chips = append(chips, styles.Key.Render(label))
-		used += w
-	}
-	return strings.Join(chips, " ")
-}
-
-func (m settingPage) renderNodesPoolSection(width, totalHeight int, compact bool) string {
+func (m settingPage) renderQuickNodeGrid(width, totalHeight int) string {
 	selected := make(map[string]bool)
 	for _, s := range m.parsedNodes() {
 		selected[s] = true
 	}
 
-	cols := 3
-	if width < 54 {
-		cols = 2
+	cols := m.gridColumns()
+	colWidth := max((width-(cols-1)*2)/cols, 10)
+	totalRows := (len(quickPickNodes) + cols - 1) / cols
+	maxVisibleRows := 3
+	if totalHeight < 25 {
+		maxVisibleRows = 2
 	}
-	colWidth := max((width-(cols-1)*2)/cols, 12)
-	maxRows := max(min(totalHeight-12, 8), 4)
-	totalRows := (len(g.PresetNodes) + cols - 1) / cols
 	cursorRow := m.nodeCursor / cols
-	startRow, endRow := visibleRange(cursorRow, totalRows, maxRows)
+	startRow, endRow := visibleRange(cursorRow, totalRows, maxVisibleRows)
 
-	var gridRows []string
+	var rows []string
 	for r := startRow; r < endRow; r++ {
-		var rowCells []string
+		var cells []string
 		for c := 0; c < cols; c++ {
 			idx := r*cols + c
-			if idx >= len(g.PresetNodes) {
-				rowCells = append(rowCells, strings.Repeat(" ", colWidth))
+			if idx >= len(quickPickNodes) {
+				cells = append(cells, strings.Repeat(" ", colWidth))
 				continue
 			}
-			opt := g.PresetNodes[idx]
+			opt := quickPickNodes[idx]
 			mark := "○ "
 			if selected[opt.Key] {
 				mark = "✓ "
 			}
-			text := ansi.TruncateWc(mark+opt.Title, max(colWidth-2, 6), "…")
+			text := ansi.TruncateWc(mark+opt.Title, max(colWidth-1, 5), "…")
 			pad := strings.Repeat(" ", max(colWidth-lipgloss.Width(text), 0))
 			cell := text + pad
 			switch {
-			case m.focusIndex == 0 && idx == m.nodeCursor:
+			case m.focusIndex == focusNodesGrid && idx == m.nodeCursor:
 				cell = styles.SelectedRow.Render(cell)
 			case selected[opt.Key]:
 				cell = lipgloss.NewStyle().Foreground(styles.Theme.Success).Bold(true).Render(cell)
 			default:
 				cell = styles.Meta.Render(cell)
 			}
-			rowCells = append(rowCells, cell)
+			cells = append(cells, cell)
 		}
-		gridRows = append(gridRows, strings.Join(rowCells, "  "))
+		rows = append(rows, "  "+ansi.TruncateWc(strings.Join(cells, "  "), max(width-2, 1), ""))
 	}
 
-	summary := joinEdges(
-		styles.Title.Render(fmt.Sprintf("热门节点速选 (%d 已选)", len(selected))),
-		styles.Meta.Render("方向键移动 · 空格勾选"),
-		width,
-	)
-	currentLine := ansi.TruncateWc("当前: "+m.inputs[1].Value(), width, "…")
-	if compact {
-		return summary + "\n" + strings.Join(gridRows, "\n")
+	hint := styles.Meta.Render("  常用节点（↓ 进入面板 · 空格勾选/取消）：")
+	if m.focusIndex == focusNodesGrid {
+		hint = styles.Active.Render("● 常用节点（方向键移动 · 空格勾选/取消）：")
 	}
-	return summary + "\n" + styles.Meta.Render(currentLine) + "\n\n" + strings.Join(gridRows, "\n")
+	return hint + "\n" + strings.Join(rows, "\n")
 }
 
-func (m settingPage) renderNetworkSection(width int, compact bool) string {
-	proxyField := settingFieldWithRight(
-		"网络代理 (HTTP / SOCKS5)",
-		styles.Meta.Render("保存即热生效"),
-		"支持 http:// 或 socks5://，留空则自动读取系统环境变量",
-		m.inputs[2].View(),
-		m.focusIndex == 0,
-		width,
-	)
-	if compact {
-		proxyField = settingFieldWithRight("网络代理", "", "留空读取系统代理", m.inputs[2].View(), m.focusIndex == 0, width)
-	}
-
-	showModes := map[int]string{
-		consts.ShowModeAll:       "完整显示 (状态 + API 配额)",
-		consts.ShowModeHideLimit: "标准显示 (隐藏 API 配额)",
-		consts.ShowModeHideAll:   "极简沉浸 (隐藏底部状态栏)",
-	}
-	themeLabels := map[string]string{
-		model.ThemeModeAuto:  "跟随终端 (Auto)",
-		model.ThemeModeDark:  "深色主题 (Dark)",
-		model.ThemeModeLight: "浅色主题 (Light)",
-	}
-	previewLabel := "开启 (终端宽度 ≥ 120 列时分栏预览)"
-	if !m.splitPreview {
-		previewLabel = "关闭 (始终保持单栏宽列表)"
-	}
-	if compact {
-		showModes[consts.ShowModeAll] = "完整底栏"
-		showModes[consts.ShowModeHideLimit] = "隐藏配额"
-		showModes[consts.ShowModeHideAll] = "隐藏底栏"
-		previewLabel = lo.If(m.splitPreview, "开启").Else("关闭")
-	}
-
-	rows := []string{
-		renderStepperRow("请求超时", fmt.Sprintf("%d 秒", m.timeout), m.focusIndex == 1, width),
-		renderStepperRow("界面主题", themeLabels[m.themeMode], m.focusIndex == 2, width),
-		renderStepperRow("底部状态栏", showModes[m.showMode], m.focusIndex == 3, width),
-		renderStepperRow("宽屏摘要预览", previewLabel, m.focusIndex == 4, width),
-	}
-
-	if compact {
-		return proxyField + "\n" + strings.Join(rows, "\n")
-	}
-	return proxyField + "\n\n" + strings.Join(rows, "\n")
-}
-
-func renderStepperRow(label, value string, active bool, width int) string {
+func renderInlineSwitchRow(title, value string, active bool, width int) string {
 	marker := styles.Meta.Render("○")
-	labelStyle := styles.Title
 	valRendered := styles.Meta.Render("◀ " + value + " ▶")
 	if active {
 		marker = styles.Active.Render("●")
 		valRendered = styles.PillActive.Render("◀ " + value + " ▶")
 	}
-	left := marker + "  " + labelStyle.Render(label)
-	return joinEdges(left, valRendered, width)
-}
-
-func (m settingPage) renderActionFooter(width int, active, compact bool) string {
-	btnText := " 保存并应用 (Ctrl+S) "
-	if compact {
-		btnText = " 保存设置 "
-	}
-	var button string
-	if active {
-		button = lipgloss.NewStyle().Foreground(styles.Theme.OnAccent).Background(styles.Theme.Accent).Padding(0, 1).Bold(true).Render(btnText)
-	} else {
-		button = lipgloss.NewStyle().Foreground(styles.Theme.Text).Background(styles.Theme.SurfaceElevated).Padding(0, 1).Bold(true).Render(btnText)
-	}
-
-	if compact {
-		hint := styles.Meta.Render("Tab 切换 · F2 切页 · ` 返回")
-		if width < 44 {
-			return joinEdges(button, styles.Meta.Render("` 返回"), width)
-		}
-		return joinEdges(button, hint, width)
-	}
-	hint := styles.Meta.Render("Tab 切换 · ←→ 调节 · F1 文件 · ` 返回")
-	return joinEdges(button, hint, width)
-}
-
-func settingFieldWithRight(title, rightBadge, description, input string, active bool, width int) string {
-	borderColor := styles.Theme.Subtle
-	marker := styles.Meta.Render("○")
-	if active {
-		borderColor = styles.Theme.Accent
-		marker = styles.Active.Render("●")
-	}
-	leftHeading := marker + "  " + styles.Title.Render(title)
-	heading := leftHeading
-	if rightBadge != "" {
-		heading = joinEdges(leftHeading, rightBadge, width)
-	}
-	inputBox := lipgloss.NewStyle().
-		Border(lipgloss.RoundedBorder()).
-		BorderForeground(borderColor).
-		Padding(0, 1).
-		Width(max(width, 10)).
-		Render(input)
-	if description == "" {
-		return heading + "\n" + inputBox
-	}
-	return heading + "\n" + styles.Meta.Render(description) + "\n" + inputBox
+	return joinEdges(marker+" "+styles.Title.Render(title), valRendered, width)
 }
 
 func terminalLink(url, label string) string {

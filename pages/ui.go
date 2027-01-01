@@ -37,10 +37,15 @@ func newAlertModel(width int) bubbleup.AlertModel {
 }
 
 func isPageCapturingInput() bool {
-	if capturer, ok := nav.CurrentPage().(nav.InputCapturer); ok {
-		return capturer.CapturesInput()
+	switch p := nav.CurrentPage().(type) {
+	case settingPage, helpPage, bossPage:
+		// Modal / overlay pages own all single-key inputs (including Space, ?, =, u, v, ,).
+		return true
+	case nav.InputCapturer:
+		return p.CapturesInput()
+	default:
+		return false
 	}
-	return false
 }
 
 func isPageInterceptingEscape() bool {
@@ -92,41 +97,66 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		g.Window.SetSize(msg)
 		m.alert = newAlertModel(msg.Width - 2)
 	case tea.KeyPressMsg:
+		// Ctrl+C always exits immediately from anywhere.
 		if msg.String() == "ctrl+c" {
 			return m, tea.Quit
 		}
-		// Backtick always allows toggling/exiting Settings quickly even while focused.
-		if nav.IsActivePage(newSettingPage()) && msg.String() == "`" {
-			return m, nav.Back()
-		}
-		if key.Matches(msg, consts.AppKeyMap.CtrlQuit) {
-			if !isPageInterceptingEscape() {
+
+		// Explicit modal page exit rules so keys like Space, ?, =, u, , are NEVER hijacked inside modals.
+		switch curr := nav.CurrentPage().(type) {
+		case settingPage:
+			if msg.String() == "`" || (msg.String() == "esc" && !curr.InterceptEscape()) {
+				return m, nav.Back()
+			}
+		case helpPage:
+			if msg.String() == "?" || msg.String() == "q" || msg.String() == "esc" || msg.String() == "space" {
+				return m, nav.Back()
+			}
+		case bossPage:
+			if key.Matches(msg, consts.AppKeyMap.Space) || msg.String() == "q" {
+				return m, nav.Back()
+			}
+			if msg.String() == "esc" {
 				return m, tea.Quit
 			}
-		} else if !isPageCapturingInput() {
-			switch {
-			case key.Matches(msg, consts.AppKeyMap.History):
-				switch nav.CurrentPage().(type) {
-				case topicPage, detailPage, historyPage:
-					return m, nav.PushOrBack(newHistoryPage())
-				}
-			case key.Matches(msg, consts.AppKeyMap.Space):
-				cmds = append(cmds, nav.PushOrBack(newBossPage()))
-			case key.Matches(msg, consts.AppKeyMap.HelpPage):
-				cmds = append(cmds, nav.PushOrBack(newHelpPage()))
-			case key.Matches(msg, consts.AppKeyMap.SettingPage):
-				if nav.IsActivePage(newSettingPage()) {
-					if msg.String() == "," {
-						break
+		case splashPage:
+			if msg.String() == "esc" {
+				return m, tea.Quit
+			}
+			if key.Matches(msg, consts.AppKeyMap.SettingPage) {
+				return m, nav.Push(newSettingPage())
+			}
+			if key.Matches(msg, consts.AppKeyMap.HelpPage) {
+				return m, nav.Push(newHelpPage())
+			}
+		default:
+			// Regular browse pages: topicPage, detailPage, historyPage.
+			if msg.String() == "esc" {
+				if !isPageInterceptingEscape() {
+					if nav.IsActivePage(newTopicPage()) || len(nav.Histories()) == 0 {
+						return m, tea.Quit
 					}
 					return m, nav.Back()
 				}
-				cmds = append(cmds, nav.PushOrBack(newSettingPage()))
-			case key.Matches(msg, consts.AppKeyMap.KeyQ):
-				if nav.IsActivePage(newTopicPage()) {
-					return m, tea.Quit
+			} else if !isPageCapturingInput() {
+				switch {
+				case key.Matches(msg, consts.AppKeyMap.History):
+					switch nav.CurrentPage().(type) {
+					case topicPage, detailPage, historyPage:
+						return m, nav.PushOrBack(newHistoryPage())
+					}
+				case key.Matches(msg, consts.AppKeyMap.Space):
+					return m, nav.Push(newBossPage())
+				case key.Matches(msg, consts.AppKeyMap.HelpPage):
+					return m, nav.Push(newHelpPage())
+				case key.Matches(msg, consts.AppKeyMap.SettingPage):
+					return m, nav.Push(newSettingPage())
+				case key.Matches(msg, consts.AppKeyMap.KeyQ):
+					if nav.IsActivePage(newTopicPage()) {
+						return m, tea.Quit
+					}
+					return m, nav.Back()
 				}
-				return m, nav.Back()
 			}
 		}
 	}
@@ -171,7 +201,6 @@ func (m Model) View() tea.View {
 
 	v := tea.NewView(m.alert.Render(content))
 	v.AltScreen = true
-	v.MouseMode = tea.MouseModeCellMotion
 	v.WindowTitle = activeWindowTitle()
 	return v
 }
